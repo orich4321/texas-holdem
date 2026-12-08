@@ -9,6 +9,7 @@ import { RejoinPanel } from '../../rejoin-panel';
 import { JackpotBadge } from '../../jackpot-badge';
 import { CoachButton } from '../../coach/coach-button';
 import { createTableRefresh } from '../../table-refresh';
+import { TurnBanner } from '../../turn-banner';
 import { formatChipsInBigBlinds } from '../../chips-in-blinds';
 import { actionAudioIsReady, playActionSound, unlockActionAudio } from '../../action-sounds';
 import { CHIP_VALUES, breakChip, chipTotal, clearChipSelection, createChipTray, displayChipCounts, returnChip, selectAllChips, selectChip, isChipAmount, type ChipValue } from '../../betting-chips';
@@ -310,7 +311,9 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
   const [restorationError, setRestorationError] = useState('');
   const [seatActions, setSeatActions] = useState<ReadonlyMap<string, PlayerActionNotification>>(() => new Map());
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [turnSeconds, setTurnSeconds] = useState(60);
+  const [turnClock, setTurnClock] = useState<{ deadlineAt?: string; seconds: number }>({ seconds: 60 });
+  // Never show the previous turn's final seconds after a new deadline arrives.
+  const turnSeconds = turnClock.deadlineAt === view?.turnDeadlineAt ? turnClock.seconds : 60;
   const [usingTimeCard, setUsingTimeCard] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const soundEnabledRef = useRef(true);
@@ -642,13 +645,14 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
     if (!networkActive) return;
     const deadline = view?.turnDeadlineAt ? Date.parse(view.turnDeadlineAt) : Number.NaN;
     if (!view || !Number.isFinite(deadline) || view.street === 'showdown' || view.allInRunout) {
-      setTurnSeconds(0);
+      setTurnClock({ seconds: 0 });
       return;
     }
     const expiryKey = `${view.sequence ?? -1}:${view.turnDeadlineAt}`;
     const update = () => {
       const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1_000));
-      setTurnSeconds(seconds);
+      setTurnClock((current) => current.deadlineAt === view.turnDeadlineAt && current.seconds === seconds
+        ? current : { deadlineAt: view.turnDeadlineAt, seconds });
       if (seconds !== 0 || expiryRequestRef.current === expiryKey) return;
       expiryRequestRef.current = expiryKey;
       void globalThis.fetch(`${SERVER_URL}/rooms/${encodeURIComponent(joinId)}/game/turn/expire`, {
@@ -1259,7 +1263,9 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
         <small>זכאים לקופה: {activePotEligibleNames.join(' · ')}</small>
         {view.jackpot?.payouts.map((payout) => <small className="jackpot-award" key={payout.playerId}>ג׳קפוט 2–7 · {view.seats.find((seat) => seat.playerId === payout.playerId)?.playerName} זוכה בעוד {payout.amount.toLocaleString('he-IL')} צ׳יפים</small>)}
         {view.showdown!.pots.length > 1 ? <nav aria-label="מעבר בין קופות">{view.showdown!.pots.map((pot, index) => <button type="button" className={index === safeActivePotIndex ? 'is-active' : ''} aria-label={`הצגת ${showdownPotLabel(index)}, ${pot.amount.toLocaleString('he-IL')} צ׳יפים`} aria-pressed={index === safeActivePotIndex} onClick={() => setActivePotIndex(index)} key={`${pot.amount}-${index}`}>{index + 1}</button>)}</nav> : null}
-      </section> : turnMessage ? <p className={`turn-banner${isTurn ? ' turn-banner-active' : ''}`} role="status" aria-live="polite"><span aria-hidden="true" />{turnMessage}</p> : <div className="turn-banner-spacer" aria-hidden="true" />}
+      </section> : <TurnBanner message={turnMessage} isTurn={isTurn}
+        seconds={networkActive && !view.gameCompleted && view.street !== 'showdown' && !view.allInRunout && view.turnDeadlineAt && view.currentActorSeat !== undefined ? turnSeconds : undefined}
+        playerName={view.seats.find((seat) => seat.seatNumber === view.currentActorSeat)?.playerName} />}
       <section className="poker-table" aria-label="שולחן טקסס הולדם">
         <div className="table-felt" ref={feltRef}>
           <div className="table-pot"><span><i aria-hidden="true" /> {view.showdown ? 'סך הקופות' : 'קופה'}</span><strong>{displayedPot.toLocaleString('he-IL')}</strong></div>
