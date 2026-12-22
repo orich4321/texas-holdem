@@ -13,7 +13,7 @@
   color: var(--paper);
   font: 400 16px/1.45 League, Arial, sans-serif;
   font-variant-numeric: tabular-nums;
-  scroll-behavior: smooth;
+  scroll-padding-block: 16px;
   scrollbar-color: #786142 #111;
 }
 .league:has(dialog[open]) { overflow: hidden; }
@@ -23,7 +23,7 @@
 .league :is(a,button,select) { transition: background .2s, color .2s, transform .2s, border-color .2s; }
 .league :is(a,button):active { transform: scale(.985); }
 .league :focus-visible { outline: 2px solid var(--honey); outline-offset: -2px; }
-.league-wrap { width: min(1180px, 90%); margin-inline: auto; }
+.league-wrap { width: min(1200px, 90%); margin-inline: auto; }
 .league-head { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 76px; padding-top: env(safe-area-inset-top); border-bottom: 1px solid #e5c59535; }
 .league-head a { display: flex; align-items: center; min-height: 44px; gap: 10px; }
 .league-mark { font: bold 22px Georgia,serif; letter-spacing: .065em; }
@@ -152,11 +152,11 @@
   .league-totals > div { padding-inline: 3vw; }
   .league-totals strong { font-size: clamp(18px,5.3vw,30px); }
   .league-totals span { font-size: 13px; }
-  .league-controls { flex-wrap: wrap; gap: 12px; margin-bottom: 14px; }
+  .league-controls { flex-wrap: wrap; gap: 12px 8px; margin-bottom: 14px; }
   .league-controls h2 { width: 100%; }
   .league-controls label { font-size: 0; gap: 0; margin-inline-start: auto; }
   .league-controls select { max-width: 38vw; padding-inline: 5px; font-size: 16px; }
-  .league-filter button { padding-inline: 11px; }
+  .league-filter button { padding-inline: clamp(7px,2.4vw,11px); }
   .league .league-columns { padding-inline: 8px; grid-template-columns: 21px minmax(0,1fr) minmax(86px,auto) 12px; gap: 8px; }
   .league-columns > :nth-child(n+3):nth-child(-n+8) { display: none; }
   .league-name small { display: block; margin-top: 5px; font-size: 12px; }

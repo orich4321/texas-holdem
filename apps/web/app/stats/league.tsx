@@ -198,7 +198,7 @@ function Ranking({ stats }: { stats: Stats }) {
         <li key={stats.players.indexOf(p)}>
           <button type="button" className="league-columns league-row" onClick={() => setPlayer(p)} aria-haspopup="dialog">
             <span className="league-rank">{i+1}</span>
-            <span className="league-name"><Emblem player={p} /><span><bdi>{p.name}</bdi><small>{p.games} משחקים · {number(p.hands)} ידיים</small></span></span>
+            <span className="league-name"><Emblem player={p} /><span><bdi>{p.name}</bdi><small>{p.games === 1 ? 'משחק אחד' : p.games + ' משחקים'} · {p.hands === 1 ? 'יד אחת' : number(p.hands) + ' ידיים'}</small></span></span>
             {secondary.map(key => <span key={key}><span className="league-sr">{metrics[key].title} </span><MetricValue player={p} metric={key} /></span>)}
             <Trend player={p} />
             <strong><span className="league-sr">{metrics[metric].title} </span><MetricValue player={p} metric={metric} /></strong>
