@@ -246,6 +246,7 @@ export function League() {
   else if (stats) content = stats.players.length ? <Ranking stats={stats} /> : <p>עדיין אין משחקים שהסתיימו עם ארבעה שחקנים ומעלה.</p>;
 
   return <main className="league" dir="rtl">
+    <a href="#standings" className="league-skip">דילוג לדירוג השחקנים</a>
     <header className="league-head league-wrap">
       <Link className="league-mark" href="/" dir="ltr"><span aria-hidden="true">♠</span> HOLD’EM</Link>
       <nav><a href="#ranking">דירוג השחקנים</a><a href="#records">שיאי הליגה</a></nav>
@@ -257,11 +258,11 @@ export function League() {
         <div className="league-intro">
           <div className="league-kicker">סטטיסטיקות הליגה</div>
           <h1>היכל <em>התהילה</em></h1>
-          {stats?.lastGame && <p>עד {date.format(new Date(stats.lastGame))} <span>· הסכומים בצ׳יפים</span></p>}
+          {stats?.lastGame && <p>עד {date.format(new Date(stats.lastGame))} <span>הסכומים בצ׳יפים</span></p>}
           {stats && <Overview stats={stats} />}
         </div>
       </div>
     </div>
-    <div className="league-wrap league-body">{content}<Rules /></div>
+    <div id="standings" tabIndex={-1} className="league-wrap league-body">{content}<Rules /></div>
   </main>;
 }

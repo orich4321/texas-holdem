@@ -19,6 +19,8 @@
 .league:has(dialog[open]) { overflow: hidden; }
 .league :is(p,h1,h2,h3,dl,dd,ol) { margin: 0; }
 .league a { color: inherit; text-decoration: none; }
+.league-skip { position: fixed; z-index: 5; top: 8px; right: 8px; background: #161517; padding: 12px 20px; border-radius: 8px; }
+.league-skip:not(:focus) { clip-path: inset(50%); pointer-events: none; }
 .league button { padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; }
 .league :is(a,button,select) { transition: background .2s, color .2s, transform .2s, border-color .2s; }
 .league :is(a,button):active { transform: scale(.985); }
@@ -42,6 +44,7 @@
 .league h1 { margin: 12px 0 10px; font-size: clamp(64px,7.6vw,116px); letter-spacing: -.045em; }
 .league h1 em { font-style: normal; color: #e8bf85; background: linear-gradient(175deg,#ffe1b2 22%,#d4a15e 86%); background-clip: text; -webkit-text-fill-color: transparent; }
 .league-intro p { color: #c5bbb1; font-size: 16px; }
+@media (min-width: 761px) { .league-intro p span::before { content: '· '; } }
 .league-totals { display: flex; margin-top: 38px; align-items: center; }
 .league-totals > div { display: grid; padding-inline: clamp(16px,2.25vw,35px); border-inline-start: 1px solid #e5c5953b; animation: league-rise .5s .12s ease-out both; }
 .league-totals > div:first-child { border: 0; padding-inline-start: 0; }
@@ -149,7 +152,9 @@
   .league h1 em { display: block; }
   .league-intro p { width: 52%; font-size: 13px; line-height: 1.5; text-wrap: balance; }
   .league-totals { justify-content: space-between; margin-top: 34px; }
-  .league-totals > div { padding-inline: 3vw; }
+  .league-totals > div { padding-inline: 2.5vw; }
+  .league-totals > div:last-child { text-align: left; }
+  .league-intro p span { display: block; }
   .league-totals strong { font-size: clamp(18px,5.3vw,30px); }
   .league-totals span { font-size: 13px; }
   .league-controls { flex-wrap: wrap; gap: 12px 8px; margin-bottom: 14px; }
