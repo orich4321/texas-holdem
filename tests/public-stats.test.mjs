@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import test from 'node:test';
 import { createApp } from '../apps/server/src/http-app.ts';
 import { RoomRepository } from '../apps/server/src/persistence/room-repository.ts';
+import { withHistoricalStats, buildPublicStats } from '../apps/server/src/persistence/public-stats.ts';
 
 test('public standings count each game once and separate winnings, reloads and jackpot transfers', async () => {
   const row = {
@@ -32,9 +33,9 @@ test('public standings count each game once and separate winnings, reloads and j
     const stats = await one.json();
     assert.deepEqual(await two.json(), stats);
     assert.doesNotMatch(JSON.stringify(stats), /private|accountId|holeCards|person/);
-    assert.equal(stats.games, 2);
-    assert.equal(stats.hands, 20);
-    const [a] = stats.players;
+    assert.equal(stats.games, 4);
+    assert.equal(stats.hands, 130);
+    const a = stats.players.find(player => player.name === 'A');
     assert.equal(a.name, 'A');
     assert.equal(a.hands, 18);
     assert.equal(a.profit, 10.8);
@@ -47,4 +48,19 @@ test('public standings count each game once and separate winnings, reloads and j
     server.close();
     await once(server, 'close');
   }
+});
+
+test('historical totals are balanced and exclude any games already present in the current database', () => {
+  const archive = withHistoricalStats([]);
+  const result = buildPublicStats(archive);
+  assert.equal(result.games, 2);
+  assert.equal(result.hands, 110);
+  assert.equal(result.players.reduce((sum, player) => sum + player.profit, 0), 0);
+  assert.equal(withHistoricalStats([archive[0]]).filter(row => row.game === archive[0].game).length, 1);
+  const oshri = result.players.find(player => player.name === 'אושרי');
+  assert.equal(oshri.games, 2);
+  assert.equal(oshri.profit, 507);
+  const dvir = result.players.find(player => player.name === 'דביר');
+  assert.equal(dvir.games, 2);
+  assert.equal(dvir.profit, 1092);
 });

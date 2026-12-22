@@ -1,10 +1,11 @@
 import type { PrismaClient } from '@prisma/client';
+import { historicalStats } from './historical-stats.js';
 
 // One row per player and completed game. Monetary fields are integer tenths.
 // SQL keeps the settlement JSON, private cards and account identifiers in Postgres.
 type GameRow = {
-  person: number;
-  game: number;
+  person: string | number;
+  game: string | number;
   played: Date;
   gameHands: number;
   name: string;
@@ -67,8 +68,8 @@ function summarizePlayer(rows: GameRow[]) {
 }
 
 export function buildPublicStats(rows: GameRow[]) {
-  const players = new Map<number, GameRow[]>();
-  const games = new Map<number, number>();
+  const players = new Map<string | number, GameRow[]>();
+  const games = new Map<string | number, number>();
   let totalPaid = 0;
   for (const row of rows) {
     const history = players.get(row.person) ?? [];
@@ -149,8 +150,7 @@ export async function readPublicStats(db: PrismaClient) {
       CROSS JOIN LATERAL jsonb_array_elements(entries) payment
       GROUP BY (payment->>'playerId')::uuid
     )
-    SELECT dense_rank() OVER (ORDER BY r.person)::int AS person,
-      dense_rank() OVER (ORDER BY c.played, c.id)::int AS game,
+    SELECT r.person::text AS person, c.id::text AS game,
       c.played AS played, g.hand_count AS "gameHands", r.name, r.dealt, r.wins, r.folds,
       r.showdowns, r.showdown_wins AS "showdownWins", r.paid, r.biggest,
       (p."initialStack" * 10)::float8 AS initial, round(p."currentStack" * 10)::float8 AS cashout,
@@ -159,7 +159,36 @@ export async function readPublicStats(db: PrismaClient) {
     FROM results r JOIN games g ON g.room = r.room JOIN completed c ON c.id = g.room
     JOIN "Player" p ON p.id = r.player
     LEFT JOIN reloads b ON b.player = p.id LEFT JOIN jackpot j ON j.player = p.id
-    ORDER BY game, person
+    ORDER BY c.played, c.id, r.person
   `;
-  return buildPublicStats(rows);
+  return buildPublicStats(withHistoricalStats(rows));
+}
+
+export function withHistoricalStats(rows: GameRow[]): GameRow[] {
+  const existingGames = new Set(rows.map(row => String(row.game)));
+  // Confirmed player matches across the anonymous and Google-account eras.
+  // Match immutable account IDs so later display-name edits keep the history.
+  const identities: Record<string, { id: string; label: string }> = {
+    'אורי': { id: 'ebe07a43-11a8-47f7-8fb4-18e56ea071f1', label: 'אורי' },
+    'איתם': { id: '3be41d90-bb46-4193-91c7-662f368df4ce', label: 'איתם' },
+    'אושרי': { id: '02294286-a42b-4a08-bbce-d63a0f133713', label: 'אושרי' },
+    'זיו': { id: '02294286-a42b-4a08-bbce-d63a0f133713', label: 'אושרי' },
+    'אביתר': { id: 'd9aed080-ca67-4bf6-8e59-80eaf0bde734', label: 'ברטולי ויצו' },
+    'דביר': { id: '28a62081-a235-4e66-b08c-7aef7aca4fce', label: 'דביר' },
+    'דביר הצדיק שהשם מצדיק': { id: '28a62081-a235-4e66-b08c-7aef7aca4fce', label: 'דביר' },
+  };
+  const archived = historicalStats
+    .filter(row => !existingGames.has(row.game))
+    .map(row => {
+      const match = identities[row.name];
+      return {
+        ...row,
+        name: match ? rows.find(current => current.person === match.id)?.name ?? match.label : row.name,
+        person: match?.id ?? 'archive:' + row.name,
+        played: new Date(row.played),
+        fees: 0,
+        prize: 0,
+      };
+    });
+  return [...archived, ...rows].sort((a, b) => a.played.getTime() - b.played.getTime());
 }
