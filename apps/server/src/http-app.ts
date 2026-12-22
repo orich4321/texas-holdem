@@ -263,6 +263,17 @@ export function createApp({ roomRepository, accountRepository, socialRepository,
   const appRedirect = (path: string) => publicAppOrigin ? new URL(path, publicAppOrigin).toString() : path;
   const oauthCookieOptions = { httpOnly: true, sameSite: 'lax' as const, secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 10 * 60 * 1_000 };
 
+  routes.get('/stats', async (_request, response) => {
+    try {
+      const stats = await roomRepository.getPublicStats();
+      response.setHeader('Cache-Control', 'public, max-age=15, s-maxage=60, stale-while-revalidate=30');
+      response.json(stats);
+    } catch {
+      response.setHeader('Cache-Control', 'no-store');
+      response.status(503).json({ error: { code: 'STATS_UNAVAILABLE' } });
+    }
+  });
+
   routes.get('/jackpot', async (_request, response) => {
     try {
       response.setHeader('Cache-Control', 'public, max-age=5, s-maxage=5, stale-while-revalidate=5');

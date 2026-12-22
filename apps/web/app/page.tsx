@@ -158,7 +158,11 @@ export default function HomePage() {
   return (
     <main className="entry-shell home-shell">
       <div className="app-aurora" aria-hidden="true" />
-      <header className="entry-topbar"><AppBrand compact /><JackpotBadge active={activity.networkActive} /><span>יצירת שולחן</span></header>
+      <header className="entry-topbar">
+        <AppBrand compact />
+        <JackpotBadge active={activity.networkActive} />
+        <a className="league-link" href="/stats">סטטיסטיקות</a>
+      </header>
       {social?.invitations.length ? <aside className="home-invites" aria-label="הזמנות למשחק" aria-live="polite">
         {social.invitations.map((invite) => <div className="home-invite-banner" key={invite.id}>
           <ProfileImage className="social-avatar" dataUrl={invite.from.avatarDataUrl} fallback="♠" />
@@ -218,6 +222,7 @@ export default function HomePage() {
             {status ? <p id="host-status" className="entry-status" role="status" aria-live="polite">{status}</p> : null}
           </form> : null}
           <a className="entry-secondary-link" href="/enter-room">יש לכם קוד חדר? היכנסו למשחק</a>
+          <a className="entry-secondary-link landscape-stats" href="/stats">סטטיסטיקות השחקנים</a>
         </div>
       </section>
       {accountPanelOpen && account?.profile ? <HomeAccountPanel account={account} social={social} onSocialChange={refreshSocial} onClose={() => setAccountPanelOpen(false)} onAccountChange={(updated) => { setAccount(updated); setNickname(updated.profile?.displayName ?? ''); setAvatarDataUrl(updated.profile?.avatarDataUrl ?? undefined); }} /> : null}

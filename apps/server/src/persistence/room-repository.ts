@@ -1,6 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { projectHandHistory, projectHandReplay, type ReplayFrame } from './hand-history.js';
 import { buildGameRecap } from './game-recap.js';
+import { readPublicStats } from './public-stats.js';
 import { buildAuthorizedCoachHand } from '../coach/authorized-data.js';
 import { SharedCoachCache, packPublicCoachCache, publicCoachCache, unpackPublicCoachCache } from '../coach/public-cache.js';
 import type { Prisma, PrismaClient, RoomStatus } from '@prisma/client';
@@ -241,6 +242,18 @@ function actionNotificationFromEvent(
 }
 
 export class RoomRepository {
+  private statsCache?: { until: number; request: ReturnType<typeof readPublicStats> };
+
+  getPublicStats() {
+    if (this.statsCache && this.statsCache.until > Date.now()) return this.statsCache.request;
+    const request = readPublicStats(this.db);
+    this.statsCache = { until: Date.now() + 60_000, request };
+    void request.catch(() => {
+      if (this.statsCache?.request === request) this.statsCache = undefined;
+    });
+    return request;
+  }
+
   async getJackpotBalance() {
     const pool = await this.db.jackpotPool.findUniqueOrThrow({ where: { id: JACKPOT_ID }, select: { balanceUnits: true } });
     return { balance: pool.balanceUnits / 10, contributionPerPlayer: 0.1 };
