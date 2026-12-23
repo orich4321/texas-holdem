@@ -106,6 +106,16 @@ export class AccountRepository {
     return session && session.expiresAt > new Date() ? { id: session.accountId } : null;
   }
 
+  /** Names the smart table's dealer can seat. Private test accounts stay out. */
+  async listDirectory(): Promise<{ id: string; displayName: string; username: string | null }[]> {
+    const accounts = await this.db.account.findMany({
+      where: { displayName: { not: null }, directoryVisibleToAccountId: null },
+      select: { id: true, displayName: true, username: true },
+      orderBy: { createdAt: 'asc' }, take: 1_000,
+    });
+    return accounts.flatMap(({ id, displayName, username }) => displayName ? [{ id, displayName, username }] : []);
+  }
+
   async updateProfile(accountId: string, displayName: string, avatarDataUrl: string | null): Promise<AccountProfile> {
     return this.db.$transaction(async (tx) => {
       const profile = await tx.account.update({

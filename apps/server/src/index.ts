@@ -9,6 +9,7 @@ import { AccountRepository } from './persistence/account-repository.js';
 import { SocialRepository } from './persistence/social-repository.js';
 import { GoogleOAuth } from './google-oauth.js';
 import { createPrivateSnapshotKeyring } from './persistence/private-snapshot-keyring.js';
+import { SmartTableClient } from './smart-table/client.js';
 import { attachSocketSessionTransport } from './socket-transport.js';
 import { waitUntil } from '@vercel/functions';
 import { CoachRepository } from './coach/repository.js';
@@ -56,6 +57,10 @@ function wakeCoach() {
 const accountRepository = process.env.GOOGLE_AUTH_ENABLED === 'true' && supabaseUrl && publishableKey && appOrigin
   ? new AccountRepository(prisma) : undefined;
 const socialRepository = accountRepository ? new SocialRepository(prisma) : undefined;
+// The physical table is optional. Without its settings the site behaves exactly as an online-only site.
+const smartTable = accountRepository && process.env.SMART_TABLE_URL && process.env.SMART_TABLE_PUBLISHABLE_KEY && process.env.SMART_TABLE_BRIDGE_TOKEN
+  ? new SmartTableClient(process.env.SMART_TABLE_URL, process.env.SMART_TABLE_PUBLISHABLE_KEY, process.env.SMART_TABLE_BRIDGE_TOKEN,
+    () => accountRepository.listDirectory()) : undefined;
 const googleOAuth = accountRepository ? new GoogleOAuth(
   supabaseUrl!, publishableKey!,
   process.env.NODE_ENV === 'production'
@@ -69,6 +74,8 @@ const app = createApp({
   googleOAuth,
   coachService,
   wakeCoach,
+  smartTable,
+  runInBackground: process.env.VERCEL ? waitUntil : undefined,
   publicAppOrigin: appOrigin,
   isOriginAllowed,
   basePath: serviceBasePath,

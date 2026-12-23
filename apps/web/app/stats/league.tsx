@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { SERVER_URL } from '../account-api';
 
-type Player = {
+export type Player = {
   name: string;
   games: number;
   hands: number;
@@ -30,7 +30,11 @@ type Player = {
   trend: number[];
 };
 
+type Source = 'all' | 'online' | 'table';
 type Stats = {
+  source?: Source;
+  tableEnabled?: boolean;
+  tableUnavailable?: boolean;
   games: number;
   hands: number;
   pots: number;
@@ -88,22 +92,10 @@ function Breakdown({ title, items }: { title: string; items: [string, string][] 
   </dl></section>;
 }
 
-function PlayerDetails({ player: p, close }: { player: Player; close: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
+export function PlayerNumbers({ player: p }: { player: Player }) {
   const [selected, setSelected] = useState(p.games - 1);
   const max = Math.max(1, ...p.trend.map(Math.abs));
-  return <dialog ref={ref} className="league-dialog" aria-labelledby="league-player-name" onCancel={close}
-    onClick={e => { if (e.target === e.currentTarget) close(); }}>
-    <div>
-      <header><Emblem player={p} /><h2 id="league-player-name"><bdi>{p.name}</bdi></h2>
-        <button type="button" onClick={close} aria-label="סגירה" autoFocus>×</button>
-      </header>
-      <div className="league-details-body">
+  return <div className="league-details-body">
         <div className="league-net"><span>רווח נטו בצ׳יפים</span><strong><MetricValue player={p} metric="profit" /></strong></div>
         <div className="league-averages">
           <span>משחקים <b>{p.games}</b></span><span>ידיים <b>{number(p.hands)}</b></span>
@@ -136,7 +128,23 @@ function PlayerDetails({ player: p, close }: { player: Player; close: () => void
           ['אחוז פרישה', percent(p.folds,p.hands)], ['הגעה לשואודאון', number(p.showdowns)],
           ['זכיות בשואודאון', number(p.showdownWins)], ['אחוז זכייה בשואודאון', percent(p.showdownWins,p.showdowns)],
         ]} />
-      </div>
+  </div>;
+}
+
+function PlayerDetails({ player: p, close }: { player: Player; close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return <dialog ref={ref} className="league-dialog" aria-labelledby="league-player-name" onCancel={close}
+    onClick={e => { if (e.target === e.currentTarget) close(); }}>
+    <div>
+      <header><Emblem player={p} /><h2 id="league-player-name"><bdi>{p.name}</bdi></h2>
+        <button type="button" onClick={close} aria-label="סגירה" autoFocus>×</button>
+      </header>
+      <PlayerNumbers player={p} />
     </div>
   </dialog>;
 }
@@ -212,11 +220,19 @@ function Ranking({ stats }: { stats: Stats }) {
   </>;
 }
 
+export function SourceTabs({ source, choose }: { source: Source; choose: (source: Source) => void }) {
+  return <div className="league-filter" role="group" aria-label="סוג המשחקים">
+    {([['all','כל המשחקים'],['online','אונליין'],['table','שולחן פיזי']] as const).map(([value, label]) =>
+      <button key={value} type="button" aria-pressed={source === value} onClick={() => choose(value)}>{label}</button>)}
+  </div>;
+}
+
 function Rules() {
   return <details className="league-rules" id="rules">
     <summary>איך מחשבים את הנתונים?</summary>
     <p>משחק נכנס לדירוג אחרי פרסום הסיכום, אם לפחות ארבעה שחקנים קיבלו קלפים יחד ביד אחת. כל הידיים שהסתיימו באותו משחק נספרות. משחקים שבהם חשבון בדיקה קיבל קלפים מסוננים החוצה.</p>
     <p>משחקים מלפני יצירת החשבונות נכללים בדירוג, לפי התאמות שחקנים שאושרו עבור המשחקים הישנים.</p>
+    <p>משחקי האונליין והשולחן הפיזי נספרים יחד, ואפשר לסנן ביניהם. משחק בשולחן נכנס אחרי שהדילר סיים אותו, רק לשחקנים שהדילר קישר לחשבון שלהם באתר, ולא אם סומן כמשחק בדיקה.</p>
     <p>הסכומים בצ׳יפים. רווח נטו הוא ערימת הסיום פחות הכניסה וכל התוספות, כולל השפעת הג׳קפוט. הממוצעים מחושבים לפי מספר המשחקים או הידיים שבהם השחקן קיבל קלפים.</p>
     <p>״לשחקנים אחרים״ מחבר את ההפסדים במשחקים שבהם השחקן הפסיד מול שאר השולחן, אחרי שמוציאים מהחישוב הפקדות וזכיות בג׳קפוט. סכום הכניסות כולל את ערימת הפתיחה ואת כל התוספות שניתנו בפועל.</p>
     <p>זכייה בחלק מקופה או בקופה צדדית נספרת כיד אחת עם זכייה. סכומי הקופות כוללים את חלקו של הזוכה בהימור, ללא החזרי הימורים שלא נענו. המגמה מראה רווח מצטבר לפי סדר המשחקים. שיאי הליגה מתייחסים לכל השחקנים.</p>
@@ -225,12 +241,13 @@ function Rules() {
 
 export function League() {
   const [stats, setStats] = useState<Stats>();
+  const [source, setSource] = useState<Source>('all');
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     const timeout = setTimeout(() => { controller.abort(); setFailed(true); }, 15000);
-    fetch(SERVER_URL + '/stats', { credentials: 'omit', signal: controller.signal })
+    fetch(SERVER_URL + '/stats?source=' + source, { credentials: 'omit', signal: controller.signal })
       .then(async res => {
         if (!res.ok) throw new Error();
         const next = await res.json() as Stats;
@@ -240,11 +257,12 @@ export function League() {
       .catch(() => { if (!controller.signal.aborted) setFailed(true); })
       .finally(() => clearTimeout(timeout));
     return () => { clearTimeout(timeout); controller.abort(); };
-  }, [attempt]);
+  }, [attempt, source]);
 
   let content: ReactNode = <p role="status">טוענים את תוצאות המשחקים…</p>;
   if (failed) content = <p role="alert">טעינת הנתונים נכשלה. <button onClick={() => { setFailed(false); setAttempt(attempt + 1); }}>נסו שוב</button></p>;
-  else if (stats) content = stats.players.length ? <Ranking stats={stats} /> : <p>עדיין אין משחקים שהסתיימו עם ארבעה שחקנים ומעלה.</p>;
+  else if (stats) content = stats.players.length ? <Ranking stats={stats} /> : <p>עדיין אין משחקים כאלה שהסתיימו עם ארבעה שחקנים ומעלה.</p>;
+  const choose = (next: Source) => { if (next !== source) { setFailed(false); setSource(next); } };
 
   return <main className="league" dir="rtl">
     <a href="#standings" className="league-skip">דילוג לדירוג השחקנים</a>
@@ -264,6 +282,12 @@ export function League() {
         </div>
       </div>
     </div>
-    <div id="standings" tabIndex={-1} className="league-wrap league-body">{content}<Rules /></div>
+    <div id="standings" tabIndex={-1} className="league-wrap league-body">
+      <div className="league-sources">
+        {stats?.tableEnabled && <SourceTabs source={source} choose={choose} />}
+        <Link href="/stats/me">הסטטיסטיקות שלי, מכל המשחקים ←</Link>
+      </div>
+      {stats?.tableUnavailable && <p role="status">נתוני השולחן הפיזי לא זמינים כרגע, ולכן מוצגים רק משחקי האונליין.</p>}
+      {content}<Rules /></div>
   </main>;
 }

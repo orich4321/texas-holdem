@@ -3,7 +3,7 @@ import { historicalStats } from './historical-stats.js';
 
 // One row per player and completed game. Monetary fields are integer tenths.
 // SQL keeps the settlement JSON, private cards and account identifiers in Postgres.
-type GameRow = {
+export type GameRow = {
   person: string | number;
   game: string | number;
   played: Date;
@@ -88,7 +88,9 @@ export function buildPublicStats(rows: GameRow[]) {
   };
 }
 
-export async function readPublicStats(db: PrismaClient) {
+/** The league counts games of four or more. A player's own page counts every game they were dealt into. */
+export async function readStatRows(db: PrismaClient, accountId: string | null = null): Promise<GameRow[]> {
+  const minimumPlayers = accountId ? 2 : 4;
   // Qualify rooms by actual simultaneous deals, including short games. Lobby
   // visitors don't count. Combine split and side pot payouts before counting wins.
   const rows = await db.$queryRaw<GameRow[]>`
@@ -96,6 +98,8 @@ export async function readPublicStats(db: PrismaClient) {
       SELECT id, "createdAt" AS played
       FROM "Room"
       WHERE status = 'COMPLETED' AND "finalSummaryVisible"
+        AND (${accountId}::uuid IS NULL OR EXISTS (SELECT 1 FROM "Player" own
+          WHERE own."roomId" = "Room".id AND own."accountId" = ${accountId}::uuid))
     ), deals AS (
       SELECT s."roomId" AS room, s.id AS hand, p.id AS player,
         COALESCE(p."accountId", p.id) AS person,
@@ -116,7 +120,7 @@ export async function readPublicStats(db: PrismaClient) {
       FROM deals GROUP BY room, hand
     ), games AS (
       SELECT room, count(*)::int AS hand_count
-      FROM hands GROUP BY room HAVING max(seated) >= 4 AND NOT bool_or(test)
+      FROM hands GROUP BY room HAVING max(seated) >= ${minimumPlayers}::int AND NOT bool_or(test)
     ), shares AS (
       SELECT s.id AS hand, (pay->>'seatNumber')::int AS seat,
         round(sum((pay->>'amount')::numeric)*10)::bigint AS units
@@ -161,7 +165,13 @@ export async function readPublicStats(db: PrismaClient) {
     LEFT JOIN reloads b ON b.player = p.id LEFT JOIN jackpot j ON j.player = p.id
     ORDER BY c.played, c.id, r.person
   `;
-  return buildPublicStats(withHistoricalStats(rows));
+  const complete = withHistoricalStats(rows);
+  return accountId ? complete.filter(row => row.person === accountId) : complete;
+}
+
+/** Everything about one player, across whichever games are passed in. */
+export function buildPlayerStats(rows: GameRow[]) {
+  return rows.length ? summarizePlayer(rows) : null;
 }
 
 export function withHistoricalStats(rows: GameRow[]): GameRow[] {

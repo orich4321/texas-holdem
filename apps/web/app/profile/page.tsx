@@ -9,7 +9,7 @@ import { AppBrand } from '../ui';
 function destination(): string {
   if (typeof window === 'undefined') return '/';
   const next = new URLSearchParams(window.location.search).get('next');
-  return next && (/^\/$/.test(next) || /^\/enter-room$/.test(next) || /^\/r\/[a-f0-9]{16}(?:\/host)?$/i.test(next)) ? next : '/';
+  return next && (/^\/$/.test(next) || /^\/enter-room$/.test(next) || /^\/stats(?:\/me)?$/.test(next) || /^\/table\/[0-9a-f-]{36}$/i.test(next) || /^\/r\/[a-f0-9]{16}(?:\/host)?$/i.test(next)) ? next : '/';
 }
 
 export default function ProfilePage() {

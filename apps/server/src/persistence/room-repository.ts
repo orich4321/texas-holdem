@@ -1,7 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { projectHandHistory, projectHandReplay, type ReplayFrame } from './hand-history.js';
 import { buildGameRecap } from './game-recap.js';
-import { readPublicStats } from './public-stats.js';
+import { buildPublicStats, readStatRows } from './public-stats.js';
 import { buildAuthorizedCoachHand } from '../coach/authorized-data.js';
 import { SharedCoachCache, packPublicCoachCache, publicCoachCache, unpackPublicCoachCache } from '../coach/public-cache.js';
 import type { Prisma, PrismaClient, RoomStatus } from '@prisma/client';
@@ -242,11 +242,19 @@ function actionNotificationFromEvent(
 }
 
 export class RoomRepository {
-  private statsCache?: { until: number; request: ReturnType<typeof readPublicStats> };
+  private statsCache?: { until: number; request: ReturnType<typeof readStatRows> };
 
-  getPublicStats() {
+  async getPublicStats() {
+    return buildPublicStats(await this.getPublicStatRows());
+  }
+
+  getStatRowsForAccount(accountId: string) {
+    return readStatRows(this.db, accountId);
+  }
+
+  getPublicStatRows() {
     if (this.statsCache && this.statsCache.until > Date.now()) return this.statsCache.request;
-    const request = readPublicStats(this.db);
+    const request = readStatRows(this.db);
     this.statsCache = { until: Date.now() + 60_000, request };
     void request.catch(() => {
       if (this.statsCache?.request === request) this.statsCache = undefined;

@@ -1,0 +1,31 @@
+.smart-table-header { grid-template-columns: auto minmax(0,1fr) auto auto !important; }
+.smart-table-header > a { display: grid; width: 40px; height: 40px; place-items: center; color: inherit; text-decoration: none; font-size: 1.1rem; }
+.smart-table-header > strong { overflow: hidden; font-size: .85rem; text-overflow: ellipsis; white-space: nowrap; }
+.smart-table-banner { grid-row: 2; margin: 0 auto; padding: 9px 16px; border: 1px solid var(--line); border-radius: 12px; background: rgba(7,14,11,.8); font-size: .88rem; font-weight: 700; text-align: center; }
+.smart-table-banner.is-turn { border-color: rgba(230,189,105,.8); color: var(--gold-light); }
+.smart-table-panel { grid-template-columns: auto auto minmax(0,1fr); }
+.smart-table-panel .table-status, .smart-table-note { grid-column: 1/-1; margin: 0; font-size: .82rem; text-align: center; }
+.smart-table-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: 7px; }
+.smart-table-actions button, .smart-table-presets button { min-height: 52px; padding: 4px 8px; border: 1px solid rgba(255,255,255,.18); border-radius: 12px; color: #edf6f1; background: rgba(255,255,255,.07); cursor: pointer; font-size: .88rem; font-weight: 800; }
+.smart-table-actions .is-main { border-color: var(--poker-action-blue); background: linear-gradient(135deg,#386784,#24465e); }
+.smart-table-actions .is-fold { color: #f0c4be; background: #3e2726; }
+.smart-table-actions .is-allin { border-color: rgba(230,189,105,.55); color: var(--gold-light); }
+.smart-table-actions button:disabled { opacity: .45; cursor: default; }
+.smart-table-raise { display: grid; grid-column: 1/-1; gap: 8px; }
+.smart-table-raise label { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: .84rem; }
+.smart-table-raise label input { width: 130px; min-height: 46px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: rgba(255,255,255,.06); direction: ltr; font-size: 1.15rem; font-weight: 800; text-align: center; }
+.smart-table-raise input[type="range"] { width: 100%; min-height: 32px; direction: ltr; accent-color: var(--gold); }
+.smart-table-raise p { margin: 0; color: var(--muted); font-size: .78rem; text-align: center; }
+.smart-table-presets { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; }
+.smart-table-presets button { min-height: 44px; }
+.smart-table-message { align-content: center; justify-items: center; grid-template-rows: none; padding: 24px; gap: 14px; text-align: center; }
+.smart-table-message h1, .smart-table-message p { margin: 0; }
+.smart-table-message .entry-primary { display: grid; width: min(100%,340px); place-items: center; text-decoration: none; }
+.smart-table-results { display: grid; width: min(100%,460px); margin: 0; padding: 0; gap: 7px; list-style: none; text-align: start; }
+.smart-table-results li { display: flex; align-items: center; justify-content: space-between; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.03); }
+.smart-table-results li > span { display: grid; gap: 2px; }
+.smart-table-results small { color: var(--muted); }
+@media (max-width: 760px) {
+  .smart-table-panel { grid-template-columns: auto minmax(0,1fr); }
+  .smart-table-panel .smart-table-actions { grid-column: 1/-1; }
+}

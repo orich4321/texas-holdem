@@ -209,6 +209,8 @@ button:disabled { cursor: wait; opacity: 0.55; }
 .history-delete { min-width: 54px; border: 1px solid rgba(201,83,75,.55); border-radius: 11px; background: rgba(92,32,31,.42); color: #f2bbb4; font: inherit; font-size: .68rem; cursor: pointer; }
 .history-delete-dialog { width: min(420px,calc(100vw - 32px)); padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: #0e1a16; color: var(--ink); box-shadow: 0 20px 70px rgba(0,0,0,.55); }
 .history-delete-dialog h2 { margin: 0; font-size: 1.08rem; }.history-delete-dialog p { color: var(--muted); line-height: 1.55; }.history-delete-dialog > div { display: flex; gap: 9px; }.history-delete-dialog button { flex: 1; min-height: 42px; border: 1px solid var(--line); border-radius: 10px; background: #1b2924; color: var(--ink); font: inherit; }.history-delete-dialog .history-delete-confirm { background: #702d2a; border-color: #a84742; color: #fff1ed; }
+.history-section { margin: 14px 0 8px; font-size: .9rem; }
+.history-stats-link { display: inline-flex; min-height: 44px; align-items: center; color: var(--gold-light); font-weight: 700; text-decoration: none; }
 .history-game > span:first-child { display: grid; gap: 3px; }
 .history-game small { color: var(--muted); }
 .history-positive { color: #91bd9b; }.history-negative { color: #df9a92; }

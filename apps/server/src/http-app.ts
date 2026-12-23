@@ -8,6 +8,9 @@ import type { AccountRepository } from './persistence/account-repository.js';
 import type { SocialRepository } from './persistence/social-repository.js';
 import type { RoomRepository } from './persistence/room-repository.js';
 import type { CoachService } from './coach/service.js';
+import { SmartTableForbidden, type SmartTableClient } from './smart-table/client.js';
+import { parseSmartTableAction } from './smart-table/view.js';
+import { isStatsSource, personalStats, publicStats, tableHistory } from './smart-table/stats.js';
 import { parseCookieHeader } from './socket-session.js';
 
 const MAX_REQUEST_BODY_SIZE = '80kb';
@@ -26,6 +29,8 @@ const PLAYER_SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1_000;
 const PLAYER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+const SMART_TABLE_ID_PATTERN = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
 type OriginPolicy = (origin: string | undefined) => boolean;
 
 type CreateAppDependencies = {
@@ -34,6 +39,9 @@ type CreateAppDependencies = {
   socialRepository?: SocialRepository;
   coachService?: CoachService;
   wakeCoach?: () => void;
+  smartTable?: SmartTableClient;
+  /** Keeps a serverless instance alive for work that outlives the response. */
+  runInBackground?: (work: Promise<unknown>) => void;
   googleOAuth?: GoogleOAuth;
   publicAppOrigin?: string;
   isOriginAllowed?: OriginPolicy;
@@ -213,7 +221,7 @@ function setPlayerSessionCookie(response: express.Response, accessToken: string)
 }
 
 /** Builds the HTTP API independently from the Socket.IO transport. */
-export function createApp({ roomRepository, accountRepository, socialRepository, coachService, wakeCoach, googleOAuth, publicAppOrigin, isOriginAllowed = createOriginPolicy(), basePath }: CreateAppDependencies) {
+export function createApp({ roomRepository, accountRepository, socialRepository, coachService, wakeCoach, smartTable, runInBackground, googleOAuth, publicAppOrigin, isOriginAllowed = createOriginPolicy(), basePath }: CreateAppDependencies) {
   const app = express();
   const routes = express.Router();
 
@@ -263,9 +271,18 @@ export function createApp({ roomRepository, accountRepository, socialRepository,
   const appRedirect = (path: string) => publicAppOrigin ? new URL(path, publicAppOrigin).toString() : path;
   const oauthCookieOptions = { httpOnly: true, sameSite: 'lax' as const, secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 10 * 60 * 1_000 };
 
-  routes.get('/stats', async (_request, response) => {
+  // A failed directory update never affects sign-in: the next sign-in or visit retries it.
+  const shareDirectory = (force: boolean) => {
+    if (!smartTable) return;
+    const work = smartTable.syncDirectory(force).catch(() => { console.error('Smart table directory sync failed'); });
+    runInBackground?.(work);
+  };
+
+  routes.get('/stats', async (request, response) => {
+    const source = request.query.source ?? 'all';
+    if (!isStatsSource(source)) { response.status(400).json({ error: { code: 'INVALID_REQUEST' } }); return; }
     try {
-      const stats = await roomRepository.getPublicStats();
+      const stats = await publicStats(roomRepository, smartTable, source);
       response.setHeader('Cache-Control', 'public, max-age=15, s-maxage=60, stale-while-revalidate=30');
       response.json(stats);
     } catch {
@@ -273,6 +290,54 @@ export function createApp({ roomRepository, accountRepository, socialRepository,
       response.status(503).json({ error: { code: 'STATS_UNAVAILABLE' } });
     }
   });
+
+  routes.get('/auth/stats', async (request, response) => {
+    response.setHeader('Cache-Control', 'private, no-store');
+    try {
+      const account = await findAccountIdentity(request.headers.cookie);
+      if (!account) { response.status(401).json({ error: { code: 'AUTH_REQUIRED' } }); return; }
+      response.json(await personalStats(roomRepository, smartTable, account.id));
+    } catch { response.status(503).json({ error: { code: 'STATS_UNAVAILABLE' } }); }
+  });
+
+  const smartTableRoute = (handler: (table: SmartTableClient, accountId: string, request: express.Request, response: express.Response) => Promise<void>): RequestHandler =>
+    async (request, response) => {
+      response.setHeader('Cache-Control', 'private, no-store');
+      try {
+        const account = await findAccountIdentity(request.headers.cookie);
+        if (!account) { response.status(401).json({ error: { code: 'AUTH_REQUIRED' } }); return; }
+        if (!smartTable) { response.status(404).json({ error: { code: 'SMART_TABLE_NOT_CONFIGURED' } }); return; }
+        const sid = request.params.sessionId;
+        if (sid !== undefined && !SMART_TABLE_ID_PATTERN.test(sid)) { response.status(404).json({ error: { code: 'TABLE_NOT_FOUND' } }); return; }
+        await handler(smartTable, account.id, request, response);
+      } catch (error) {
+        if (error instanceof SmartTableForbidden) { response.status(403).json({ error: { code: 'NO_REMOTE_SEAT' } }); return; }
+        console.error('Smart table request failed', error instanceof Error ? error.message : 'unknown');
+        response.status(503).json({ error: { code: 'TABLE_UNAVAILABLE' } });
+      }
+    };
+
+  routes.get('/smart-table/tables', smartTableRoute(async (table, accountId, _request, response) => {
+    shareDirectory(false);
+    response.json({ tables: await table.tables(accountId) });
+  }));
+
+  routes.get('/smart-table/tables/:sessionId', smartTableRoute(async (table, accountId, request, response) => {
+    const revision = Number(request.query.revision ?? NaN);
+    const requestId = request.query.request;
+    const state = await table.state(accountId, request.params.sessionId,
+      Number.isSafeInteger(revision) && revision >= 0 ? revision : null,
+      typeof requestId === 'string' && SMART_TABLE_ID_PATTERN.test(requestId) ? requestId : null);
+    if (!state) { response.status(404).json({ error: { code: 'TABLE_NOT_FOUND' } }); return; }
+    response.json(state);
+  }));
+
+  routes.post('/smart-table/tables/:sessionId/actions', smartTableRoute(async (table, accountId, request, response) => {
+    const input = parseSmartTableAction(request.body);
+    if (!input) { response.status(400).json({ error: { code: 'INVALID_REQUEST' } }); return; }
+    const status = await table.act(accountId, request.params.sessionId, input.requestId, input.expectedRevision, input);
+    response.status(status === 'stale' ? 409 : 202).json({ status });
+  }));
 
   routes.get('/jackpot', async (_request, response) => {
     try {
@@ -446,6 +511,7 @@ export function createApp({ roomRepository, accountRepository, socialRepository,
     try {
       const identity = await googleOAuth.exchangeCode(request.query.code, cookies.poker_oauth_verifier);
       const { token, profile } = await accountRepository.createSession(identity.id, identity.email);
+      shareDirectory(true);
       response.cookie('poker_account_token', token, {
         httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: PLAYER_SESSION_MAX_AGE_MS,
       });
@@ -476,6 +542,7 @@ export function createApp({ roomRepository, accountRepository, socialRepository,
         return;
       }
       const profile = await accountRepository.updateProfile(account.id, displayName, avatarDataUrl ?? null);
+      shareDirectory(true);
       response.json({ profile });
     } catch {
       response.status(500).json({ error: { code: 'INTERNAL_ERROR' } });
@@ -506,7 +573,8 @@ export function createApp({ roomRepository, accountRepository, socialRepository,
       const account = await findAccountIdentity(request.headers.cookie);
       if (!account) { response.status(401).json({ error: { code: 'AUTH_REQUIRED' } }); return; }
       response.setHeader('Cache-Control', 'private, no-store');
-      response.json({ games: await roomRepository.listGamesForAccount(account.id) });
+      const [games, table] = await Promise.all([roomRepository.listGamesForAccount(account.id), tableHistory(smartTable, account.id)]);
+      response.json({ games, ...table });
     } catch { response.status(500).json({ error: { code: 'INTERNAL_ERROR' } }); }
   });
 
