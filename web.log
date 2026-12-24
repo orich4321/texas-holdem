@@ -1,0 +1,57 @@
+   ▲ Next.js 15.5.25
+   - Local:        http://localhost:3000
+   - Network:      http://10.1.0.253:3000
+
+ ✓ Starting...
+Attention: Next.js now collects completely anonymous telemetry regarding usage.
+This information is used to shape Next.js' roadmap and prioritize features.
+You can learn more, including how to opt-out if you'd not like to participate in this anonymous program, by visiting the following URL:
+https://nextjs.org/telemetry
+
+ ✓ Ready in 1762ms
+ ○ Compiling /table/[sessionId] ...
+ ✓ Compiled /table/[sessionId] in 2.1s (681 modules)
+ GET /table/x 200 in 2559ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 80ms
+ ○ Compiling /r/[joinId] ...
+ ✓ Compiled /r/[joinId] in 658ms (771 modules)
+ GET /r/abcdef12 200 in 987ms
+ GET /r/abcdef12 200 in 36ms
+ GET /r/abcdef12 200 in 56ms
+ GET /r/abcdef12 200 in 42ms
+ GET /r/abcdef12 200 in 45ms
+ GET /r/abcdef12 200 in 40ms
+ GET /r/abcdef12 200 in 61ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 53ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 42ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 47ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 59ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 38ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 42ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 38ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 110ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 41ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 39ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 33ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 36ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 36ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 39ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 48ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 37ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 39ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 48ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 37ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 36ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 39ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 34ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 39ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 62ms
+ GET /r/abcdef12 200 in 45ms
+ GET /r/abcdef12 200 in 44ms
+ GET /r/abcdef12 200 in 44ms
+ GET /r/abcdef12 200 in 68ms
+ GET /r/abcdef12 200 in 53ms
+ GET /r/abcdef12 200 in 44ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 43ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 42ms
+ GET /table/31000000-0000-4000-8000-000000000001 200 in 39ms

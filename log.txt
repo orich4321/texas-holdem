@@ -1,0 +1,41 @@
+ok   online turn phone unchanged 3154ms
+ok   online turn wide unchanged 2916ms
+ok   online call phone unchanged 3819ms
+FAIL online call wide unchanged pixels differ (compare by eye)
+ok   online wait phone unchanged 3129ms
+ok   online wait wide unchanged 3418ms
+ok   remote turn-preflop phone 1643ms
+ok   remote turn-preflop small 1512ms
+ok   remote turn-preflop wide 1493ms
+ok   remote turn-flop phone 1596ms
+ok   remote turn-flop small 1418ms
+ok   remote turn-flop wide 1407ms
+ok   remote waiting phone 1551ms
+ok   remote waiting small 1471ms
+ok   remote waiting wide 1372ms
+ok   remote between phone 1507ms
+ok   remote between small 1403ms
+ok   remote between wide 1376ms
+ok   remote showdown phone 1501ms
+ok   remote showdown small 1418ms
+ok   remote showdown wide 1409ms
+ok   remote ended phone 1452ms
+ok   remote ended small 1397ms
+ok   remote ended wide 1362ms
+ok   remote double tap checks 1247ms
+ok   remote dragging the cards folds 2208ms
+ok   remote double tap does nothing when facing a bet 1730ms
+ok   remote call button 1298ms
+ok   remote bets with chips, break and reset 1499ms
+ok   remote all in takes two presses 1679ms
+ok   online double tap checks 1253ms
+ok   online dragging the cards folds 1759ms
+ok   online double tap does nothing when facing a bet 1767ms
+ok   online call button 1318ms
+ok   online bets with chips, break and reset 1521ms
+ok   online all in takes two presses 1618ms
+ok   remote raise facing a bet is a total 1447ms
+ok   remote pre-action waits, then checks or calls once 5647ms
+ok   remote call choice is dropped when the price or street changes 4238ms
+PROBLEMS
+online call wide unchanged: pixels differ (compare by eye)
