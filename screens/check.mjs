@@ -6,12 +6,12 @@ const TABLE = 'http://localhost:3000/table/31000000-0000-4000-8000-000000000001'
 async function open(url, size, ready) {
   const [width, height] = sizes[size];
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: size === 'wide' ? 1 : 2, hasTouch: size !== 'wide', isMobile: size !== 'wide' });
-  const page = await ctx.newPage(); page.on('pageerror', (e) => problems.push(url + ' ' + e.message));
+  const page = await ctx.newPage(); page.setDefaultTimeout(8000); page.on('pageerror', (e) => problems.push(url + ' ' + e.message));
   await page.clock.setFixedTime(new Date('2026-12-24T09:00:00Z'));
-  await page.goto(url, { waitUntil: 'load', timeout: 60000 }); await page.waitForSelector(ready, { timeout: 60000 }); await page.waitForTimeout(700); return page;
+  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 }); await page.waitForSelector(ready, { timeout: 60000 }); await page.waitForTimeout(700); return page;
 }
 const shot = async (page, name) => { const png = await page.screenshot({ path: `${OUT}/${name}.png`, animations: 'disabled' }); return png; };
-const test = async (name, fn) => { try { await fn(); console.log('ok   ' + name); } catch (e) { problems.push(name + ': ' + e.message.slice(0, 500)); console.log('FAIL ' + name + ' ' + e.message.slice(0, 500)); } };
+const test = async (name, fn) => { try { const t = Date.now(); await fn(); console.log('ok   ' + name + ' ' + (Date.now() - t) + 'ms'); } catch (e) { problems.push(name + ': ' + e.message.slice(0, 500)); console.log('FAIL ' + name + ' ' + e.message.slice(0, 500)); } };
 const ready = '.table-seat, .final-summary';
 await set('fx=turn-flop&online=turn'); await (await open(TABLE, 'wide', ready)).context().close();
 for (const port of [3000, 3002]) await (await open(`http://localhost:${port}${ROOM}`, 'wide', ready)).context().close();

@@ -1,10 +1,10 @@
 name: Temporary screen check
 on: { push: { branches: [claude/tmp-screens] } }
-permissions: { contents: read }
+permissions: { contents: write }
 jobs:
   screens:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 7
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -19,9 +19,10 @@ jobs:
           (cd apps/web && npx next dev -p 3000 > ../../web.log 2>&1) &
           (cd base/apps/web && npx next dev -p 3002 > ../../../base.log 2>&1) &
           sleep 8
-          cp screens/check.mjs /tmp/pw/ && mkdir -p shots && OUT=$PWD/shots node /tmp/pw/check.mjs
+          cp screens/check.mjs /tmp/pw/ && mkdir -p shots && curl -s -m 60 -o /dev/null -w '%{http_code} %{time_total}\n' http://localhost:3000/table/x; OUT=$PWD/shots timeout 240 node /tmp/pw/check.mjs 2>&1 | tee shots/log.txt; exit ${PIPESTATUS[0]}
       - if: always()
         run: tail -20 web.log mock.log
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: shots, path: shots }
+      - if: always()
+        run: |
+          cp web.log base.log mock.log shots/ ; cd shots && git init -q && git add . && git -c user.name=ci -c user.email=ci@localhost commit -qm shots
+          git push -f https://x-access-token:${{ github.token }}@github.com/${{ github.repository }} HEAD:refs/shots/remote
