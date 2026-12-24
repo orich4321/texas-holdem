@@ -42,6 +42,22 @@ test('a player sitting at the table gets no cards and no actions on the site', (
   assert.equal(view.legal, null);
 });
 
+test('the remote screen gets the same table facts as an online room', () => {
+  const act = (seat, action, amount, to, street, is_raise = false) => ({ seat, action, amount, to, street, is_raise, at: 'internal' });
+  const live = projectSmartTable(sid, raw({}, { street: 'flop', actions: [act('1', 'raise', 25, 30, 'preflop', true), act('2', 'call', 20, 30, 'preflop'), act('2', 'raise', 10, 10, 'flop', true), act('1', 'raise', 30, 30, 'flop', true)] })).view.hand;
+  assert.deepEqual(live.actions.map((entry) => [entry.index, entry.street, entry.opening]), [[0, 'preflop', false], [1, 'preflop', false], [2, 'flop', true], [3, 'flop', false]]);
+  assert.deepEqual([live.pots, live.returned], [[], []]);
+
+  // A short all-in: a main pot over two betting levels, a side pot, and chips nobody matched.
+  const pot = (amount, contributors, eligible, winners) => ({ amount, contributors, eligible, winners });
+  const view = projectSmartTable(sid, raw({}, { street: 'complete', seats: ['1', '2', '3'], board: ['2c', '7d', '9c', 'Jd', '3s'], holes: { 1: ['As', 'Ah'], 2: ['Ks', 'Kh'] }, folded: ['3'],
+    pots: [pot(15, ['1', '2', '3'], ['1', '2'], ['1']), pot(41, ['1', '2'], ['1', '2'], ['1', '2']), pot(9, ['2'], ['2'], ['2'])] })).view;
+  assert.deepEqual(view.hand.pots, [{ amount: 56, eligible: [1, 2], payouts: [{ seat: 1, amount: 36 }, { seat: 2, amount: 20 }], winningCards: ['As', 'Ah', '7d', '9c', 'Jd'] }]);
+  assert.deepEqual(view.hand.returned, [{ seat: 2, amount: 9 }]);
+  const uncontested = projectSmartTable(sid, raw({}, { street: 'complete', folded: ['1'], pots: [pot(10, ['1', '2'], ['2'], ['2'])] })).view.hand;
+  assert.deepEqual(uncontested.pots[0].winningCards, []);
+});
+
 test('actions are validated before they leave the server', () => {
   const base = { requestId, expectedRevision: 7 };
   assert.deepEqual(parseSmartTableAction({ ...base, action: 'raise', amount: 20, seat: '2' }), { action: 'raise', amount: 20, requestId, expectedRevision: 7 });
@@ -89,7 +105,7 @@ async function site(run, { fail = false, smart = true } = {}) {
     getStatRowsForAccount: async (id) => online.filter((entry) => entry.person === id),
     listGamesForAccount: async () => [],
   };
-  const accountRepository = { findBySession: async (session) => accounts[session?.[0]] ? { id: accounts[session[0]], displayName: 'x' } : null };
+  const accountRepository = { findAvatars: async (ids) => ids.map((id) => ({ id, avatarDataUrl: `data:image/png;base64,${id.slice(0, 2)}` })), findBySession: async (session) => accounts[session?.[0]] ? { id: accounts[session[0]], displayName: 'x' } : null };
   const smartTable = smart ? new SmartTableClient('https://table.supabase.co', 'public', token, async () => [{ id: accounts.O, displayName: 'אורי', username: null }], cloud) : undefined;
   const server = createApp({ roomRepository, accountRepository, smartTable, isOriginAllowed: () => true }).listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -109,6 +125,10 @@ test('the table API takes the player from the session and never from the request
     const text = await own.text();
     assert.match(text, /As/);
     assert.doesNotMatch(text, /Ks|bbbbbb/);
+    const pictures = await request(`/smart-table/tables/${sid}/avatars`, 'O');
+    assert.deepEqual(await pictures.json(), { avatars: [{ seat: 1, avatarDataUrl: 'data:image/png;base64,0a' }] });
+    assert.equal((await request(`/smart-table/tables/${sid}/avatars`, 'D')).status, 404);
+    assert.equal((await request(`/smart-table/tables/${sid}/avatars`)).status, 401);
     const action = { requestId, expectedRevision: 7, action: 'fold', account: accounts.D };
     assert.equal((await request(`/smart-table/tables/${sid}/actions`, 'O', action)).status, 202);
     assert.equal(calls.at(-1).body.account, accounts.O);

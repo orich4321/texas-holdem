@@ -5,14 +5,16 @@ export type SmartTableSeat = {
   seat: number; name: string; stack: number; buyIns: number; remote: boolean; sittingOut: boolean;
   inHand: boolean; folded: boolean; bet: number; scanned: number; won: number; cards: string[];
 };
+export type SmartTablePot = { amount: number; eligible: number[]; payouts: { seat: number; amount: number }[]; winningCards: string[] };
 export type SmartTableView = {
-  id: string; name: string; status: 'open' | 'ended'; smallBlind: number; bigBlind: number; yourSeat: number; yourCards: string[];
+  id: string; name: string; status: 'open' | 'ended'; createdAt: string | null; handCount: number; smallBlind: number; bigBlind: number; yourSeat: number; yourCards: string[];
   legal: { check: boolean; call: number; raise: boolean; minRaiseTo: number; maxRaiseTo: number; allIn: boolean } | null;
   players: SmartTableSeat[];
   hand: {
     number: number; street: string; board: string[]; pot: number; currentBet: number; awaitingBoard: number; actor: number | null;
     button: number; smallBlindSeat: number; bigBlindSeat: number;
-    lastAction: { seat: number; action: string; amount: number; to: number; street: string } | null;
+    actions: { index: number; street: string; seat: number; action: string; amount: number; to: number; opening: boolean }[];
+    pots: SmartTablePot[]; returned: { seat: number; amount: number }[];
   } | null;
 };
 export type SmartTableState = {
@@ -52,9 +54,10 @@ export async function sendSmartTableAction(id: string, requestId: string, expect
   return (await response.json() as { status: 'pending' | 'accepted' | 'rejected' | 'stale' }).status;
 }
 
-/** Raise targets are totals for the street. Half, full and double pot count the chips needed to call first. */
-export function potRaiseTo(view: SmartTableView, multiplier: number): number {
-  const { legal, hand } = view;
-  if (!legal || !hand) return 0;
-  return Math.min(legal.maxRaiseTo, Math.max(legal.minRaiseTo, hand.currentBet + Math.round((hand.pot + legal.call) * multiplier)));
+/** Profile pictures by seat. Only seats linked to an account have one. */
+export async function loadSmartTableAvatars(id: string, signal?: AbortSignal): Promise<Record<number, string>> {
+  const response = await globalThis.fetch(`${SERVER_URL}/smart-table/tables/${encodeURIComponent(id)}/avatars`, { credentials: 'include', signal });
+  if (!response.ok) throw new SmartTableError(response.status);
+  const { avatars } = await response.json() as { avatars: { seat: number; avatarDataUrl: string }[] };
+  return Object.fromEntries(avatars.map(({ seat, avatarDataUrl }) => [seat, avatarDataUrl]));
 }

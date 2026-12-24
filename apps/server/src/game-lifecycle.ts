@@ -181,7 +181,7 @@ export interface ServerPlayerView {
   }>;
 }
 
-function bestFiveCards(cards: readonly Card[]): readonly Card[] {
+export function bestFiveCards(cards: readonly Card[]): readonly Card[] {
   if (cards.length !== 7) throw new Error('A winning poker hand requires seven cards');
   let best = cards.slice(0, 5);
   for (let first = 0; first < cards.length - 4; first += 1) {

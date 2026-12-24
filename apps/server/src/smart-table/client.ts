@@ -5,7 +5,7 @@
  * itself with a revocable bridge token that never reaches a browser, and every call names the account
  * that this server has already authenticated.
  */
-import { projectSmartTable, type SmartTableAction, type SmartTableState } from './view.js';
+import { projectSmartTable, smartTableSeatAccounts, type SmartTableAction, type SmartTableState } from './view.js';
 
 const TIMEOUT_MS = 6_000;
 const GAMES_CACHE_MS = 30_000;
@@ -63,6 +63,11 @@ export class SmartTableClient {
   /** Null when the account has no seat at this table. `view` is omitted while the revision is unchanged. */
   async state(account: string, sid: string, knownRevision: number | null, request: string | null): Promise<SmartTableState | null> {
     return projectSmartTable(sid, await this.rpc('st_play_state', { account, sid, known_revision: knownRevision, request }));
+  }
+
+  async seatAccounts(account: string, sid: string): Promise<{ seat: number; accountId: string }[] | null> {
+    const raw = await this.rpc('st_play_state', { account, sid, known_revision: null, request: null });
+    return raw === null ? null : smartTableSeatAccounts(raw);
   }
 
   async act(account: string, sid: string, request: string, expectedRevision: number, input: SmartTableAction): Promise<'pending' | 'accepted' | 'rejected' | 'stale'> {

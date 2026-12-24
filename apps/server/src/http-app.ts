@@ -332,6 +332,13 @@ export function createApp({ roomRepository, accountRepository, socialRepository,
     response.json(state);
   }));
 
+  routes.get('/smart-table/tables/:sessionId/avatars', smartTableRoute(async (table, accountId, request, response) => {
+    const seats = await table.seatAccounts(accountId, request.params.sessionId);
+    if (!seats) { response.status(404).json({ error: { code: 'TABLE_NOT_FOUND' } }); return; }
+    const found = new Map((await accountRepository!.findAvatars(seats.map((seat) => seat.accountId))).map((account) => [account.id, account.avatarDataUrl]));
+    response.json({ avatars: seats.flatMap(({ seat, accountId: id }) => found.get(id) ? [{ seat, avatarDataUrl: found.get(id) }] : []) });
+  }));
+
   routes.post('/smart-table/tables/:sessionId/actions', smartTableRoute(async (table, accountId, request, response) => {
     const input = parseSmartTableAction(request.body);
     if (!input) { response.status(400).json({ error: { code: 'INVALID_REQUEST' } }); return; }

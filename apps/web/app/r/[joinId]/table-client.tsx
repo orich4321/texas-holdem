@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { io } from 'socket.io-client';
 import { parsePositiveInteger } from '../../numeric-input';
@@ -12,7 +12,8 @@ import { createTableRefresh } from '../../table-refresh';
 import { TurnBanner } from '../../turn-banner';
 import { formatChipsInBigBlinds } from '../../chips-in-blinds';
 import { actionAudioIsReady, playActionSound, unlockActionAudio } from '../../action-sounds';
-import { CHIP_VALUES, breakChip, chipTotal, clearChipSelection, createChipTray, displayChipCounts, returnChip, selectAllChips, selectChip, isChipAmount, type ChipValue } from '../../betting-chips';
+import { isChipAmount } from '../../betting-chips';
+import { actionPresentation, cardKey, ChipAmount, ChipTrayPanel, PlayingCard, seatPosition, showdownPotLabel, useTableGestures, type Card, type PlayerAction, type PlayerActionNotification } from '../../table-parts';
 
 declare const process: { env: { NODE_ENV?: string; NEXT_PUBLIC_GAME_URL?: string; NEXT_PUBLIC_SERVER_URL?: string } };
 
@@ -20,22 +21,6 @@ const SERVER_URL = process.env.NODE_ENV === 'production'
   ? '/server'
   : process.env.NEXT_PUBLIC_SERVER_URL ?? process.env.NEXT_PUBLIC_GAME_URL ?? 'http://localhost:3001';
 
-type Card = { rank: string; suit: string };
-type PlayerAction =
-  | { type: 'check' }
-  | { type: 'call' }
-  | { type: 'fold' }
-  | { type: 'all-in' }
-  | { type: 'raise'; raiseTo: number };
-type PlayerActionNotification = {
-  sequence: number;
-  actorPlayerId: string;
-  actorPlayerName: string;
-  avatarDataUrl?: string;
-  action: PlayerAction;
-  raiseKind?: 'bet' | 'raise';
-  amount?: number;
-};
 type Showdown = {
   winners: readonly { seatNumber: number; playerId: string; playerName: string; chipsWon: number; winningCards?: readonly Card[] }[];
   pots: readonly { amount: number; eligibleSeatNumbers: readonly number[]; winnerSeatNumbers: readonly number[]; payouts: readonly { seatNumber: number; amount: number }[] }[];
@@ -106,9 +91,6 @@ type ManagementView = {
 const streetNames: Record<PlayerView['street'], string> = {
   preflop: 'לפני הפלופ', flop: 'פלופ', turn: 'טרן', river: 'ריבר', showdown: 'חשיפה',
 };
-const suits: Record<string, string> = { spades: '♠', hearts: '♥', diamonds: '♦', clubs: '♣' };
-const chipNames: Record<ChipValue, string> = { 100: 'שחור', 50: 'כחול', 25: 'ירוק', 5: 'אדום', 1: 'לבן', 0.1: 'עשירית' };
-
 function isCard(value: unknown): value is Card {
   return value !== null && typeof value === 'object'
     && typeof (value as Record<string, unknown>).rank === 'string'
@@ -189,18 +171,6 @@ function isPlayerActionNotification(value: unknown): value is PlayerActionNotifi
     && isPlayerAction(notice.action);
 }
 
-function actionPresentation(notice: PlayerActionNotification) {
-  const amount = notice.amount?.toLocaleString('he-IL');
-  if (notice.action.type === 'check') return { icon: '✓', label: 'צ׳ק', tone: 'check' };
-  if (notice.action.type === 'fold') return { icon: '✕', label: 'פולד', tone: 'fold' };
-  if (notice.action.type === 'call') return { icon: '=', label: amount ? `שולם ${amount}` : 'שולם', tone: 'call' };
-  if (notice.action.type === 'all-in') return { icon: '▲', label: amount ? `אול אין ${amount}` : 'אול אין', tone: 'all-in' };
-  const raiseAmount = (notice.amount ?? notice.action.raiseTo).toLocaleString('he-IL');
-  return notice.raiseKind === 'bet'
-    ? { icon: '↑', label: `הימור ${raiseAmount}`, tone: 'bet' }
-    : { icon: '⇈', label: `העלאה ${raiseAmount}`, tone: 'raise' };
-}
-
 function isFinalSummary(value: unknown, joinId: string): value is FinalSummary {
   if (value === null || typeof value !== 'object') return false;
   const summary = value as Record<string, unknown>;
@@ -255,48 +225,10 @@ export function isPlayerView(value: unknown): value is PlayerView {
     && (view.showdown === undefined || isShowdown(view.showdown));
 }
 
-function cardKey(card: Card) {
-  return `${card.rank}-${card.suit}`;
-}
-
-function showdownPotLabel(index: number) {
-  return index === 0 ? 'קופה ראשית' : `קופת צד ${index}`;
-}
-
-function seatPosition(index: number, count: number): CSSProperties {
-  const angle = (90 + (index * 360) / Math.max(1, count)) * Math.PI / 180;
-  return {
-    '--seat-x': `${50 + Math.cos(angle) * 43}%`,
-    '--seat-y': `${50 + Math.sin(angle) * 42}%`,
-    '--seat-mobile-x': `${50 + Math.cos(angle) * 40}%`,
-    '--seat-mobile-y': `${50 + Math.sin(angle) * 42}%`,
-    '--wager-x': `${50 + Math.cos(angle) * 28}%`,
-    '--wager-y': `${50 + Math.sin(angle) * 34}%`,
-    '--wager-mobile-x': `${50 + Math.cos(angle) * 25}%`,
-    '--wager-mobile-y': `${50 + Math.sin(angle) * 34}%`,
-  } as CSSProperties;
-}
-
-function ChipAmount({ amount, className = '' }: { amount: number; className?: string }) {
-  const counts = displayChipCounts(amount);
-  return <span className={`chip-amount ${className}`} role="img" aria-label={`${amount.toLocaleString('he-IL')} צ׳יפים`}>
-    {CHIP_VALUES.filter((value) => counts[value] > 0).map((value) => <span className="chip-amount-piece" key={value} aria-hidden="true"><b>×{counts[value]}</b><i className={`bet-chip bet-chip-${value}`}>{value}</i></span>)}
-  </span>;
-}
-
-function PlayingCard({ card, hidden = false, placeholder = false, highlighted = false }: { card?: Card; hidden?: boolean; placeholder?: boolean; highlighted?: boolean }) {
-  if (placeholder) return <span className="playing-card playing-card-slot" aria-hidden="true" />;
-  if (hidden || !card) return <span className="playing-card playing-card-back" aria-label="קלף סגור">♠</span>;
-  const suit = suits[card.suit] ?? '?';
-  const red = card.suit === 'hearts' || card.suit === 'diamonds';
-  return <span className={`playing-card${red ? ' playing-card-red' : ''}${highlighted ? ' playing-card-winning' : ''}`} aria-label={`${card.rank} ${card.suit}`}><b>{card.rank}</b><i>{suit}</i></span>;
-}
-
 export default function TableClient({ joinId, isHost, networkActive = true }: { joinId: string; isHost: boolean; networkActive?: boolean }) {
   const [view, setView] = useState<PlayerView>();
   const [avatarByPlayerId, setAvatarByPlayerId] = useState<Readonly<Record<string, string | null>>>({});
   const [status, setStatus] = useState('מתחברים לשולחן…');
-  const [chipTray, setChipTray] = useState(() => createChipTray(0));
   const [pending, setPending] = useState(false);
   const [startingNextHand, setStartingNextHand] = useState(false);
   const [revealingSummary, setRevealingSummary] = useState(false);
@@ -305,7 +237,6 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
   const [advancingRunout, setAdvancingRunout] = useState(false);
   const [advancingRabbitRunout, setAdvancingRabbitRunout] = useState(false);
   const [revealingCardIndex, setRevealingCardIndex] = useState<0 | 1>();
-  const [cardDrag, setCardDrag] = useState<{ x: number; y: number }>();
   const [waitingForNextHand, setWaitingForNextHand] = useState(false);
   const [membershipLost, setMembershipLost] = useState(false);
   const [restorationError, setRestorationError] = useState('');
@@ -338,9 +269,6 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
   const latestSequenceRef = useRef(-1);
   const viewRef = useRef<PlayerView | undefined>(undefined);
   const actionPendingRef = useRef(false);
-  const feltRef = useRef<HTMLDivElement>(null);
-  const cardDragRef = useRef<{ pointerId: number; startX: number; startY: number; moved: boolean } | undefined>(undefined);
-  const lastTapRef = useRef<{ time: number; x: number; y: number } | undefined>(undefined);
   const actionStreamInitializedRef = useRef(false);
   const seenActionSequenceRef = useRef(-1);
   const previousStreetRef = useRef<PlayerView['street'] | undefined>(undefined);
@@ -576,12 +504,6 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
   }, [view?.gameStartedAt]);
 
   const ownSeat = useMemo(() => view?.seats.find((seat) => seat.playerId === view.playerId), [view]);
-  const selectedChipAmount = chipTotal(chipTray.selected);
-  const selectedRaiseTo = Math.round(((ownSeat?.currentBet ?? 0) + selectedChipAmount) * 10) / 10;
-  const canBetWithChips = Boolean(view?.raise || view?.allInRaiseTo !== undefined);
-  const chipBetIsLegal = Boolean(view && ownSeat && selectedChipAmount > 0
-    && (selectedRaiseTo === view.allInRaiseTo || (view.raise && selectedRaiseTo >= view.raise.minRaiseTo && selectedRaiseTo <= view.raise.maxRaiseTo))
-    && selectedChipAmount <= ownSeat.stack);
   const bustedPlayers = management?.players.filter((player) => player.rebuyDecisionPending) ?? [];
   const selectedRebuyPlayer = bustedPlayers.find((player) => player.id === rebuyPlayerId);
   const orderedSeats = useMemo(() => {
@@ -591,6 +513,10 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
     return [...view.seats.slice(ownIndex), ...view.seats.slice(0, ownIndex)];
   }, [view]);
   const isTurn = Boolean(view && ownSeat && !view.gameCompleted && view.currentActorSeat === ownSeat.seatNumber && view.street !== 'showdown' && !view.allInRunout);
+  const { feltRef, cardDrag, handleTablePointerUp, holeCardHandlers } = useTableGestures({
+    isTurn, canCheck: view?.toCall === 0, canFold: !pending && !ownSeat?.isFolded && view?.holeCards.length === 2,
+    busy: actionPendingRef, onCheck: () => void act({ type: 'check' }), onFold: () => void act({ type: 'fold' }),
+  });
   const callIsAllIn = Boolean(isTurn && ownSeat && view && view.toCall > 0 && view.toCall >= ownSeat.stack);
   const callAmount = Math.min(view?.toCall ?? 0, ownSeat?.stack ?? 0);
 
@@ -710,10 +636,6 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
   }, [showdownPotSignature, activePotIndex, view?.showdown?.pots.length]);
 
   useEffect(() => {
-    setChipTray(createChipTray(ownSeat?.stack ?? 0));
-  }, [ownSeat?.stack, view?.street]);
-
-  useEffect(() => {
     if (!networkActive || !view?.gameCompleted || !view.finalSummaryVisible) return;
     let active = true;
     let attempts = 0;
@@ -740,14 +662,6 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
   }, [joinId, networkActive, view?.gameCompleted, view?.finalSummaryVisible, view?.street]);
 
   useEffect(() => {
-    if (!isTurn) {
-      setChipTray(createChipTray(ownSeat?.stack ?? 0));
-      cardDragRef.current = undefined;
-      setCardDrag(undefined);
-    }
-  }, [isTurn, ownSeat?.stack]);
-
-  useEffect(() => {
     if (!isCurrentHost || view?.gameCompleted) setManagementOpen(false);
   }, [isCurrentHost, view?.gameCompleted]);
 
@@ -771,57 +685,6 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
   useEffect(() => {
     if (isCurrentHost && managementOpen) void loadManagement();
   }, [isCurrentHost, managementOpen, view?.rejoinRequestCount]);
-
-  function handleTablePointerUp(event: ReactPointerEvent<HTMLElement>) {
-    if (!isTurn || view?.toCall !== 0 || actionPendingRef.current || cardDragRef.current?.moved) {
-      lastTapRef.current = undefined;
-      return;
-    }
-    if (event.target instanceof Element && event.target.closest('button, a, input, select, textarea, dialog, [role="button"], [contenteditable="true"]')) {
-      lastTapRef.current = undefined;
-      return;
-    }
-    const now = performance.now();
-    const previous = lastTapRef.current;
-    if (previous && now - previous.time <= 350 && Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <= 40) {
-      lastTapRef.current = undefined;
-      event.preventDefault();
-      void act({ type: 'check' });
-    } else {
-      lastTapRef.current = { time: now, x: event.clientX, y: event.clientY };
-    }
-  }
-
-  function startCardDrag(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!isTurn || pending || ownSeat?.isFolded || view?.holeCards.length !== 2 || (event.pointerType === 'mouse' && event.button !== 0)) return;
-    cardDragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, moved: false };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  }
-
-  function moveCardDrag(event: ReactPointerEvent<HTMLDivElement>) {
-    const drag = cardDragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    const x = event.clientX - drag.startX;
-    const y = event.clientY - drag.startY;
-    if (Math.hypot(x, y) < 8 && !drag.moved) return;
-    drag.moved = true;
-    setCardDrag({ x, y });
-  }
-
-  function finishCardDrag(event: ReactPointerEvent<HTMLDivElement>) {
-    const drag = cardDragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    cardDragRef.current = undefined;
-    setCardDrag(undefined);
-    const felt = feltRef.current?.getBoundingClientRect();
-    if (!drag.moved || !felt || !isTurn || actionPendingRef.current) return;
-    const centerX = (felt.left + felt.right) / 2;
-    const centerY = (felt.top + felt.bottom) / 2;
-    if (Math.abs(event.clientX - centerX) <= Math.min(felt.width * .22, 150)
-      && Math.abs(event.clientY - centerY) <= Math.min(felt.height * .19, 120)) {
-      void act({ type: 'fold' });
-    }
-  }
 
   async function act(action: PlayerAction) {
     if (!isTurn || actionPendingRef.current) return;
@@ -925,11 +788,6 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
     if (next) void unlockActionAudio().then((ready) => {
       if (ready && !isTurn) playActionSound('check');
     });
-  }
-
-  function submitChipBet() {
-    if (!view || !chipBetIsLegal) return;
-    void act(selectedRaiseTo === view.allInRaiseTo ? { type: 'all-in' } : { type: 'raise', raiseTo: selectedRaiseTo });
   }
 
   async function startNextHand() {
@@ -1321,22 +1179,14 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
         </div>
       </section>
       <section className="player-panel" aria-label="היד שלכם">
-        <div className="your-hand"><p><span aria-hidden="true">◆</span> {view.holeCards.length ? 'הקלפים שלכם' : 'מחוץ לשולחן'}</p><div className={`hole-cards${isTurn && view.holeCards.length === 2 ? ' hole-cards-draggable' : ''}${cardDrag ? ' is-dragging' : ''}`} title={isTurn ? 'גררו את הקלפים למרכז השולחן כדי לפרוש' : undefined} style={cardDrag ? { transform: `translate(${cardDrag.x}px, ${cardDrag.y}px)` } : undefined} onPointerDown={startCardDrag} onPointerMove={moveCardDrag} onPointerUp={finishCardDrag} onPointerCancel={() => { cardDragRef.current = undefined; setCardDrag(undefined); }}>{view.holeCards.length ? <><PlayingCard card={view.holeCards[0]} /><PlayingCard card={view.holeCards[1]} /></> : <small>ממתינים להחזרה ליד הבאה</small>}</div></div>
+        <div className="your-hand"><p><span aria-hidden="true">◆</span> {view.holeCards.length ? 'הקלפים שלכם' : 'מחוץ לשולחן'}</p><div className={`hole-cards${isTurn && view.holeCards.length === 2 ? ' hole-cards-draggable' : ''}${cardDrag ? ' is-dragging' : ''}`} title={isTurn ? 'גררו את הקלפים למרכז השולחן כדי לפרוש' : undefined} style={cardDrag ? { transform: `translate(${cardDrag.x}px, ${cardDrag.y}px)` } : undefined} {...holeCardHandlers}>{view.holeCards.length ? <><PlayingCard card={view.holeCards[0]} /><PlayingCard card={view.holeCards[1]} /></> : <small>ממתינים להחזרה ליד הבאה</small>}</div></div>
         <div className="your-stack"><span>הערימה שלכם</span><strong><i aria-hidden="true" />{ownSeat?.stack.toLocaleString('he-IL') ?? (view.isSittingOut ? '0' : '—')}</strong><small>צ׳יפים · {formatChipsInBigBlinds(ownSeat?.stack ?? 0, view.bigBlind)}</small></div>
         {status.includes('נכשל') || status.includes('לא זמינה') || status.startsWith('לא הצלחנו') ? <p className="table-status" role="alert">{status}</p> : null}
         {isTurn && view.toCall > 0 ? <div className="action-bar" aria-label="פעולות בתור שלכם">
           <button type="button" className="action-primary" disabled={pending} onClick={() => void act({ type: 'call' })}><b>שולם · {callAmount.toLocaleString('he-IL')}{callIsAllIn ? ' (אול אין)' : ''}</b><ChipAmount amount={callAmount} className="chip-amount-call" /></button>
         </div> : isTurn ? <p className="turn-gesture-hint">צ׳ק: הקשה כפולה · פרישה: גרירת הקלפים</p> : null}
-        {ownSeat && !ownSeat.isSittingOut ? <section className={`chip-tray${!isTurn || !canBetWithChips ? ' chip-tray-waiting' : ''}`} aria-label="הערימות שלכם בצ׳יפים">
-          <div className="chip-tray-header"><span>{isTurn && view.raise ? `בחרו צ׳יפים · מינימום ${view.raise.minRaiseTo.toLocaleString('he-IL')}` : isTurn && view.allInRaiseTo !== undefined ? 'אפשר להיכנס אול אין גם בלי העלאה מלאה' : 'הצ׳יפים שלכם'}</span><strong>{isTurn && canBetWithChips && selectedChipAmount > 0 ? `נבחרו ${selectedChipAmount.toLocaleString('he-IL')} · עד ${selectedRaiseTo.toLocaleString('he-IL')}` : `${ownSeat.stack.toLocaleString('he-IL')} צ׳יפים`}</strong></div>
-          <div className="chip-piles" aria-label="הערימות שלכם">{CHIP_VALUES.map((value) => <div className="chip-pile" key={value}>
-            <strong aria-label={`${chipTray.available[value]} צ׳יפים בערך ${value}`}>×{chipTray.available[value]}</strong>
-            <button type="button" className={`bet-chip bet-chip-${value}`} disabled={!isTurn || !canBetWithChips || pending || chipTray.available[value] === 0} onClick={() => setChipTray((current) => selectChip(current, value))} aria-label={`הוספת צ׳יפ ${chipNames[value]} בשווי ${value}`}>{value}</button>
-            {isTurn && canBetWithChips ? value !== 0.1 ? <button type="button" className="chip-break" disabled={pending || chipTray.available[value] === 0} onClick={() => setChipTray((current) => breakChip(current, value))} aria-label={`פריטת צ׳יפ ${chipNames[value]}`}>פריטה</button> : <span className="chip-break-spacer" /> : null}
-          </div>)}</div>
-          {isTurn && canBetWithChips ? <div className="chip-tray-actions"><div className="chip-tray-selected" aria-label="צ׳יפים שנבחרו"><span>על השולחן</span>{selectedChipAmount > 0 ? CHIP_VALUES.filter((value) => chipTray.selected[value] > 0).map((value) => <button type="button" key={value} className={`bet-chip bet-chip-${value}`} disabled={pending} onClick={() => setChipTray((current) => returnChip(current, value))} aria-label={`החזרת צ׳יפ ${chipNames[value]} בשווי ${value}`}><b>{value}</b><i>×{chipTray.selected[value]}</i></button>) : <small>בחרו צ׳יפים מהערימות</small>}</div>
-          <div className="chip-tray-footer"><button type="button" className={`chip-bet-submit${selectedRaiseTo === view.allInRaiseTo ? ' chip-bet-all-in' : ''}`} disabled={pending || !chipBetIsLegal} onClick={submitChipBet}>{selectedRaiseTo === view.allInRaiseTo ? 'אול אין' : 'הימור'} · {selectedRaiseTo.toLocaleString('he-IL')}</button><button type="button" className="chip-all-in" title="בחירת כל הצ׳יפים; יש לאשר את ההימור" disabled={pending} onClick={() => setChipTray(selectAllChips)}>אול אין</button><button type="button" className="chip-reset" disabled={pending || selectedChipAmount === 0} onClick={() => setChipTray(clearChipSelection)}>איפוס</button></div></div> : null}
-        </section> : null}
+        {ownSeat && !ownSeat.isSittingOut ? <ChipTrayPanel view={view} ownSeat={ownSeat} isTurn={isTurn} pending={pending}
+          onAllIn={() => void act({ type: 'all-in' })} onRaise={(raiseTo) => void act({ type: 'raise', raiseTo })} /> : null}
         {!isTurn && view.street !== 'showdown' && !view.allInRunout && ownSeat && ownSeat.stack > 0 && !ownSeat.isFolded && !ownSeat.isSittingOut && view.holeCards.length === 2 ? <div className="pre-action-bar" aria-label="בחירת פעולה לפני התור">
           <span>לפני התור</span>
           <button type="button" aria-pressed={view.preAction?.type === 'check-fold'} className={view.preAction?.type === 'check-fold' ? 'is-selected pre-action-check-fold' : 'pre-action-check-fold'} disabled={savingPreAction} onClick={() => void selectPreAction('check-fold')}>צ׳ק / פרישה</button>

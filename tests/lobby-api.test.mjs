@@ -26,34 +26,37 @@ test('lobby scrolls to its start button on narrow and short screens', async () =
 });
 
 test('mobile table UI keeps the player anchored, reconnects safely, and exposes chip-based thumb-sized actions', async () => {
-  const [table, lobby, styles] = await Promise.all([
+  const [client, parts, lobby, styles] = await Promise.all([
     readFile(resolve(root, 'apps/web/app/r/[joinId]/table-client.tsx'), 'utf8'),
+    readFile(resolve(root, 'apps/web/app/table-parts.tsx'), 'utf8'),
     readFile(resolve(root, 'apps/web/app/r/[joinId]/lobby-client.tsx'), 'utf8'),
     readFile(resolve(root, 'apps/web/app/globals.css'), 'utf8'),
   ]);
 
+  const table = client + parts;
   assert.match(table, /const orderedSeats = useMemo/);
   assert.match(table, /playing-card-slot/);
   assert.match(table, /className="action-primary"/);
   assert.match(table, /socket\?\.on\('game:state'/);
   assert.match(table, /reconnectionDelayMax:\s*10_000/);
   assert.match(table, /document\.addEventListener\('visibilitychange'/);
-  assert.match(table, /CHIP_VALUES\.map\(\(value\)/);
+  assert.match(table, /CHIP_VALUES\.filter\(\(value\)[^)]*\)\.map\(\(value\)/);
   assert.match(table, /className=\{`chip-tray\$\{!isTurn \|\| !canBetWithChips/);
-  assert.match(table, /className="chip-piles"/);
+  assert.match(table, /chip-piles/);
   assert.doesNotMatch(table, /type="range"/);
   assert.doesNotMatch(table, /showRaiseControls/);
-  assert.match(table, /ownSeat && !ownSeat\.isSittingOut \? <section/);
-  assert.match(table, /onPointerUpCapture=\{handleTablePointerUp\}/);
+  assert.match(table, /ownSeat && !ownSeat\.isSittingOut \? <ChipTrayPanel/);
+  assert.match(client, /onPointerUpCapture=\{handleTablePointerUp\}/);
   assert.match(table, /void act\(\{ type: 'check' \}\)/);
-  assert.match(table, /onPointerMove=\{moveCardDrag\}/);
+  assert.match(table, /onPointerMove: moveCardDrag/);
   assert.match(table, /void act\(\{ type: 'fold' \}\)/);
   assert.doesNotMatch(table, /className="action-fold"/);
   assert.doesNotMatch(table, />צ׳ק<\/button>/);
   assert.match(table, /isTurn && view\.toCall > 0 \? <div className="action-bar"/);
   assert.match(table, /isTurn && canBetWithChips \? <div className="chip-tray-actions"/);
-  assert.match(table, /selectedRaiseTo === view\.allInRaiseTo \? \{ type: 'all-in' \}/);
-  assert.match(table, /selectedRaiseTo === view\.allInRaiseTo \|\| \(view\.raise && selectedRaiseTo >= view\.raise\.minRaiseTo/);
+  assert.match(table, /if \(selectedRaiseTo === view\.allInRaiseTo\) onAllIn\(\)/);
+  assert.match(client, /onAllIn=\{\(\) => void act\(\{ type: 'all-in' \}\)\}/);
+  assert.match(table, /selectedRaiseTo === view\.allInRaiseTo \|\| Boolean\(view\.raise && selectedRaiseTo >= view\.raise\.minRaiseTo/);
   assert.match(table, /className="table-wagers"/);
   assert.match(table, /className="table-board-actions"/);
   assert.match(table, /isCurrentHost && !view\.finalSummaryVisible && \(view\.allInRunout \|\| view\.rabbitRunout \|\| view\.showdown\)/);
@@ -118,7 +121,8 @@ test('mobile table UI keeps the player anchored, reconnects safely, and exposes 
   assert.match(styles, /\.pot-award-card\s*\{[^}]*grid-row:\s*2/s);
   assert.doesNotMatch(styles, /\.pot-award-card\s*\{[^}]*position:\s*absolute/s);
   assert.match(styles, /\.table-seat-pot-eligible\s*\{/);
-  assert.match(table, /selectedRaiseTo === view\.allInRaiseTo \? \{ type: 'all-in' \}/);
+  assert.match(table, /if \(selectedRaiseTo === view\.allInRaiseTo\) onAllIn\(\)/);
+  assert.match(client, /onAllIn=\{\(\) => void act\(\{ type: 'all-in' \}\)\}/);
   assert.match(table, /seat\.seatNumber === view\.smallBlindSeat/);
   assert.match(table, /seat\.seatNumber === view\.bigBlindSeat/);
   assert.match(table, /table-seat-sitting-out/);

@@ -116,6 +116,10 @@ export class AccountRepository {
     return accounts.flatMap(({ id, displayName, username }) => displayName ? [{ id, displayName, username }] : []);
   }
 
+  async findAvatars(ids: readonly string[]): Promise<{ id: string; avatarDataUrl: string | null }[]> {
+    return this.db.account.findMany({ where: { id: { in: [...ids] } }, select: { id: true, avatarDataUrl: true }, take: 20 });
+  }
+
   async updateProfile(accountId: string, displayName: string, avatarDataUrl: string | null): Promise<AccountProfile> {
     return this.db.$transaction(async (tx) => {
       const profile = await tx.account.update({
