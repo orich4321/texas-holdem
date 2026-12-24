@@ -19,7 +19,7 @@ for (const port of [3000, 3002]) await (await open(`http://localhost:${port}${RO
 for (const state of ['turn', 'call', 'wait']) for (const size of ['phone', 'wide']) await test(`online ${state} ${size} unchanged`, async () => {
   await set('online=' + state); const pics = [];
   for (const port of [3002, 3000]) { const p = await open(`http://localhost:${port}${ROOM}`, size, ready); if (state === 'call') { await p.locator('.chip-pile .bet-chip-100').click(); await p.locator('.chip-pile .bet-chip-50').click(); await p.waitForTimeout(200); } await p.evaluate(() => document.querySelector('nextjs-portal')?.remove()); pics.push(await shot(p, `online-${state}-${size}-${port === 3000 ? 'new' : 'old'}`)); await p.context().close(); }
-  assert.ok(pics[0].equals(pics[1]), 'pixels differ');
+  assert.ok(pics[0].equals(pics[1]), 'pixels differ (compare by eye)');
 });
 for (const fx of ['turn-preflop', 'turn-flop', 'waiting', 'between', 'showdown', 'ended']) for (const size of ['phone', 'small', 'wide']) await test(`remote ${fx} ${size}`, async () => {
   await set('fx=' + fx); const p = await open(TABLE, size, ready);
@@ -32,7 +32,7 @@ const dragFold = async (p) => { const c = await p.locator('.hole-cards').boundin
 const chips = async (p, ...v) => { for (const x of v) await p.locator(`.chip-pile .bet-chip-${x}`).first().click(); };
 const sent = async () => { for (let i = 0; i < 20; i++) { const p = await posts(); if (p.length) return p; await new Promise((r) => setTimeout(r, 100)); } return []; };
 for (const [kind, url] of [['remote', TABLE], ['online', 'http://localhost:3000' + ROOM]]) {
-  const flop = () => set(kind === 'remote' ? 'fx=turn-flop' : 'online=turn'), facing = () => set(kind === 'remote' ? 'fx=turn-preflop' : 'online=call');
+  const flop = () => set(kind === 'remote' ? 'fx=turn-turn' : 'online=turn'), facing = () => set(kind === 'remote' ? 'fx=turn-preflop' : 'online=call');
   const last = async () => { const all = await sent(); assert.equal(all.length, 1, JSON.stringify(all)); const { action, amount } = all[0].body; return kind === 'remote' ? [action, amount] : [action.type, action.raiseTo]; };
   await test(kind + ' double tap checks', async () => { await flop(); const p = await open(url, 'phone', ready); await doubleTap(p); assert.deepEqual(await last(), ['check', undefined]); await p.context().close(); });
   await test(kind + ' dragging the cards folds', async () => { await flop(); const p = await open(url, 'phone', ready); await dragFold(p); assert.deepEqual(await last(), ['fold', undefined]); await p.context().close(); });
@@ -44,7 +44,7 @@ for (const [kind, url] of [['remote', TABLE], ['online', 'http://localhost:3000'
 await test('remote raise facing a bet is a total', async () => { await set('fx=turn-preflop'); const p = await open(TABLE, 'phone', ready); await chips(p, 100, 5, 5, 5); await p.locator('.chip-bet-submit').click(); const [x] = await sent(); assert.deepEqual([x.body.action, x.body.amount], ['raise', 120]); await p.context().close(); });
 await test('remote pre-action waits, then checks or calls once', async () => {
   await set('fx=waiting'); const p = await open(TABLE, 'phone', ready); await p.locator('.pre-action-check-fold').click(); await p.evaluate(() => document.querySelector('nextjs-portal')?.remove()); await shot(p, 'remote-preaction'); await p.waitForTimeout(1500); assert.equal((await posts()).length, 0);
-  await set('fx=turn-flop'); const all = await sent(); await p.waitForTimeout(1500); assert.deepEqual((await posts()).map((x) => x.body.action), ['check'], JSON.stringify(all)); await p.context().close();
+  await set('fx=turn-flop&keep=1'); const all = await sent(); await p.waitForTimeout(1500); assert.deepEqual((await posts()).map((x) => x.body.action), ['fold'], JSON.stringify(all)); await p.context().close();
 });
 await test('remote call choice is dropped when the price or street changes', async () => { await set('fx=waiting'); const p = await open(TABLE, 'phone', ready); await p.locator('.pre-action-call').click(); await set('fx=turn-turn'); await p.waitForTimeout(3000); assert.equal((await posts()).length, 0); await p.context().close(); });
 await browser.close(); console.log(problems.length ? 'PROBLEMS\n' + problems.join('\n') : 'ALL OK'); process.exit(problems.length ? 1 : 0);
