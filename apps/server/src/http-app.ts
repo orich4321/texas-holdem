@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { IncomingHttpHeaders } from 'node:http';
 import { isChipAmount } from './chip-amounts.js';
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
 import type { PlayerAction } from './game-lifecycle.js';
@@ -163,6 +164,23 @@ function validateBlinds(body: unknown): { smallBlind: number; bigBlind: number }
   return { smallBlind: smallBlind as number, bigBlind: bigBlind as number };
 }
 
+/**
+ * The revision a browser already shows. Vercel answers If-None-Match itself and does not pass it to
+ * this function, so the revision also travels in a header of our own. If-None-Match still counts when
+ * it arrives (a standalone server). Proxies that compress may mark a tag weak (`W/"..."`), and the
+ * comparison is weak over a list (RFC 9110, 13.1.2). `*` names no revision, so it never matches.
+ */
+const REVISION_HEADER = 'X-Table-Revision';
+export function holdsRevision(headers: IncomingHttpHeaders, refreshTag: string): boolean {
+  const held = headers['x-table-revision'] ?? headers['if-none-match'];
+  const opaque = (tag: string) => tag.trim().replace(/^W\//, '');
+  return typeof held === 'string' && held.split(',').some((candidate) => opaque(candidate) === opaque(refreshTag));
+}
+function setRevision(response: express.Response, refreshTag: string): void {
+  response.setHeader('ETag', refreshTag);
+  response.setHeader(REVISION_HEADER, refreshTag);
+}
+
 const jsonErrorHandler: ErrorRequestHandler = (error, _request, response, next) => {
   if (response.headersSent) {
     next(error);
@@ -193,7 +211,8 @@ function createHttpCorsMiddleware(isOriginAllowed: OriginPolicy): RequestHandler
     response.setHeader('Access-Control-Allow-Origin', origin);
     response.setHeader('Access-Control-Allow-Credentials', 'true');
     response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE');
-    response.setHeader('Access-Control-Allow-Headers', 'Content-Type, If-None-Match');
+    response.setHeader('Access-Control-Allow-Headers', `Content-Type, If-None-Match, ${REVISION_HEADER}`);
+    response.setHeader('Access-Control-Expose-Headers', REVISION_HEADER);
     response.setHeader('Vary', 'Origin');
 
     if (request.method === 'OPTIONS') {
@@ -627,14 +646,36 @@ export function createApp({ roomRepository, accountRepository, socialRepository,
     } catch { response.status(500).json({ error: { code: 'COACH_UNAVAILABLE' } }); }
   });
 
-  const coachCron: RequestHandler = (request, response) => {
+  const isScheduledRequest = (request: express.Request) => {
     const secret = process.env.CRON_SECRET;
-    if (!secret || request.headers.authorization !== `Bearer ${secret}`) { response.status(401).json({ error: { code: 'AUTH_REQUIRED' } }); return; }
+    return Boolean(secret) && request.headers.authorization === `Bearer ${secret}`;
+  };
+  const coachCron: RequestHandler = (request, response) => {
+    if (!isScheduledRequest(request)) { response.status(401).json({ error: { code: 'AUTH_REQUIRED' } }); return; }
     wakeCoach?.();
     response.status(202).json({ accepted: true });
   };
   routes.get('/internal/coach/run', coachCron);
   routes.post('/internal/coach/run', coachCron);
+
+  // The table's free database is paused after days without requests, for example while the table is
+  // unplugged. Vercel calls this a few times a day (vercel.json). It reads, and never changes anything.
+  routes.get('/internal/smart-table/keep-active', async (request, response) => {
+    response.setHeader('Cache-Control', 'no-store');
+    if (!isScheduledRequest(request)) { response.status(401).json({ error: { code: 'AUTH_REQUIRED' } }); return; }
+    if (!smartTable) {
+      console.error('Smart table keep-active skipped: the table is not configured');
+      response.status(503).json({ error: { code: 'SMART_TABLE_NOT_CONFIGURED' } });
+      return;
+    }
+    try {
+      await smartTable.keepActive();
+      response.json({ ok: true });
+    } catch (error) {
+      console.error('Smart table keep-active failed', error instanceof Error ? error.message : 'unknown');
+      response.status(503).json({ error: { code: 'TABLE_UNAVAILABLE' } });
+    }
+  });
 
   routes.get('/auth/history/:joinId', async (request, response) => {
     try {
@@ -869,8 +910,8 @@ export function createApp({ roomRepository, accountRepository, socialRepository,
       }
       response.setHeader('Cache-Control', 'private, no-store');
       const refreshTag = await roomRepository.findGameRefreshTag?.(player.roomId, player.id);
-      if (refreshTag && request.headers['if-none-match'] === refreshTag) {
-        response.setHeader('ETag', refreshTag);
+      if (refreshTag && holdsRevision(request.headers, refreshTag)) {
+        setRevision(response, refreshTag);
         response.status(304).end();
         return;
       }
@@ -882,7 +923,7 @@ export function createApp({ roomRepository, accountRepository, socialRepository,
       }
       // Keep the marker from before recovery. If an action lands during the
       // read, the next poll sees its newer marker and cannot skip that state.
-      if (refreshTag) response.setHeader('ETag', refreshTag);
+      if (refreshTag) setRevision(response, refreshTag);
       response.json(view);
     } catch (error) {
       console.error('Game state lookup failed', error);
@@ -1332,8 +1373,8 @@ export function createApp({ roomRepository, accountRepository, socialRepository,
       const sessionPlayer = await findAuthenticatedPlayer(request.params.joinId, request.headers.cookie);
       response.setHeader('Cache-Control', 'private, no-store');
       const refreshTag = await roomRepository.findLobbyRefreshTag?.(request.params.joinId, sessionPlayer?.id ?? null);
-      if (refreshTag && request.headers['if-none-match'] === refreshTag) {
-        response.setHeader('ETag', refreshTag);
+      if (refreshTag && holdsRevision(request.headers, refreshTag)) {
+        setRevision(response, refreshTag);
         response.status(304).end();
         return;
       }
@@ -1350,7 +1391,7 @@ export function createApp({ roomRepository, accountRepository, socialRepository,
       const isHost = sessionPlayer?.id === room.hostPlayerId;
       // The marker is from before the full read. A concurrent join must be
       // observed on the next poll rather than hidden behind a newer ETag.
-      if (refreshTag) response.setHeader('ETag', refreshTag);
+      if (refreshTag) setRevision(response, refreshTag);
       response.json({
         joinId: room.joinId,
         status: room.status,

@@ -122,6 +122,12 @@ export class AccountRepository {
 
   async updateProfile(accountId: string, displayName: string, avatarDataUrl: string | null): Promise<AccountProfile> {
     return this.db.$transaction(async (tx) => {
+      // Open tables skip unchanged reads by room revision, so a new name has to move it. Rooms are
+      // locked before players, in the same order as every game action.
+      await tx.room.updateMany({
+        where: { status: { in: ['WAITING', 'IN_PROGRESS'] }, players: { some: { accountId, leftAt: null } } },
+        data: { updatedAt: new Date() },
+      });
       const profile = await tx.account.update({
         where: { id: accountId },
         data: { displayName, avatarDataUrl },

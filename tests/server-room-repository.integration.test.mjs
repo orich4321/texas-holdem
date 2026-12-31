@@ -664,3 +664,63 @@ test('a waiting room can be cancelled and an unfinished hand is excluded from fi
   assert.deepEqual(summary.standings.map((player) => player.finalStack).sort(), [499.9, 499.9]);
   assert.equal((await prisma.settlement.count({ where: { roomId: playing.id } })), 0);
 });
+
+test('an unchanged refresh marker never hides a changed view', { skip: !integrationEnabled }, async () => {
+  const rooms = new RoomRepository(prisma, undefined, undefined, undefined, snapshotKeyring);
+  const accounts = new AccountRepository(prisma);
+  const profile = (await accounts.createSession(randomUUID(), 'marker@example.com')).profile;
+  const [hostId, guestId, otherId] = [randomUUID(), randomUUID(), randomUUID()];
+  const room = await rooms.createRoom({ status: 'WAITING', host: { id: hostId, displayName: 'Host', initialStack: 500 }, players: [
+    { id: guestId, accountId: profile.id, displayName: 'Guest', initialStack: 500 },
+    { id: otherId, displayName: 'Other', initialStack: 500 },
+  ] });
+  const host = { joinId: room.joinId, hostPlayerId: hostId };
+  const shown = new Map();
+  let changes = 0;
+  // What a browser does: it keeps its view for as long as the marker is the same.
+  const check = async (step) => {
+    for (const id of [hostId, guestId, otherId]) {
+      const tag = await rooms.findGameRefreshTag(room.id, id);
+      const view = JSON.parse(JSON.stringify(await rooms.recoverLatestPlayerViewForPlayer(room.id, id)));
+      const held = shown.get(id);
+      if (held?.tag === tag) assert.deepEqual(view, held.view, `${step}: a poll would have kept an old view`);
+      else changes += 1;
+      shown.set(id, { tag, view });
+    }
+  };
+  const actor = async () => {
+    const { recovery: { hand } } = await rooms.recoverLatestHandForPlayer(room.id, hostId);
+    return { hand, id: hand.seats.find((seat) => seat.seatNumber === hand.currentActorSeat)?.playerId };
+  };
+  const steps = {
+    start: () => rooms.startGameForHostAtomically(host),
+    idle: async () => { const before = changes; await check('idle'); assert.equal(changes, before, 'an idle table keeps its markers'); },
+    rename: () => accounts.updateProfile(profile.id, 'Renamed', null),
+    'time card': async () => rooms.useTimeCardAtomically(room.id, (await actor()).id),
+    'queued choice': async () => rooms.setPreActionForPlayer(room.id, [hostId, guestId, otherId].find((id) => id !== current), 'check-fold'),
+    'choice withdrawn': async () => rooms.setPreActionForPlayer(room.id, [hostId, guestId, otherId].find((id) => id !== current), null),
+    'choice from an older hand': async () => {
+      const { hand, id } = await actor();
+      await prisma.preAction.create({ data: { roomId: room.id, playerId: id, handStartSequence: -1, street: hand.street, type: 'check-fold' } });
+      await prisma.room.update({ where: { id: room.id }, data: { updatedAt: new Date() } });
+    },
+    'choice discarded': async () => { await rooms.drainPreActionsForRoom(room.id); assert.equal(await prisma.preAction.count(), 0); },
+    blinds: () => rooms.updateBlindsForHost(room.joinId, hostId, 2, 4),
+    'chips added': () => rooms.addChipsForHost(room.joinId, hostId, otherId, 50),
+    'chips cancelled': () => rooms.cancelPendingChipsForHost(room.joinId, hostId, otherId),
+    action: async () => rooms.persistPlayerActionAtomically({ roomId: room.id, playerId: (await actor()).id, action: { type: 'fold' } }),
+    'hand over': async () => {
+      while ((await actor()).hand.street !== 'showdown') await rooms.persistPlayerActionAtomically({ roomId: room.id, playerId: (await actor()).id, action: { type: 'fold' } });
+    },
+    reveal: () => rooms.revealShowdownCardAtomically({ roomId: room.id, playerId: hostId, cardIndex: 0 }),
+    'next hand': () => rooms.startNextHandForHostAtomically(host),
+    'host moved': () => rooms.transferHostForHost(room.joinId, hostId, guestId, false),
+  };
+  let current;
+  for (const [name, run] of Object.entries(steps)) {
+    if (name !== 'start') current = (await actor()).id;
+    await run();
+    await check(name);
+  }
+  assert.ok(changes > Object.keys(steps).length);
+});

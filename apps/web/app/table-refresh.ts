@@ -1,3 +1,9 @@
+/** Vercel keeps If-None-Match to itself, so the server reads the held revision from this header.
+ * If-None-Match still lets Vercel spare the browser an unchanged download. */
+const REVISION_HEADER = 'X-Table-Revision';
+export const heldRevision = (revision: string) => ({ headers: { 'If-None-Match': revision, [REVISION_HEADER]: revision } });
+export const responseRevision = (response: { headers?: { get(name: string): string | null } }) => response.headers?.get(REVISION_HEADER) ?? response.headers?.get('etag') ?? undefined;
+
 type RefreshOptions<T> = {
   url: string;
   validate: (value: unknown) => value is T;
@@ -28,12 +34,13 @@ export function createTableRefresh<T extends { sequence?: number }>(options: Ref
     const timeout = globalThis.setTimeout(() => request.abort(), options.timeoutMs ?? 12_000);
     inFlight = (async () => {
       let invalidState = false;
+      const sentTag = tag;
       try {
         const response = await fetcher(options.url, { credentials: 'include', cache: 'no-store', signal: request.signal,
-          ...(tag ? { headers: { 'If-None-Match': tag } } : {}) });
+          ...(sentTag ? heldRevision(sentTag) : {}) });
         if (!active) return;
         if (response.status === 304) {
-          if (!tag) throw new Error('Unexpected unchanged response');
+          if (!sentTag) throw new Error('Unexpected unchanged response');
           options.onUnchanged();
           return;
         }
@@ -49,7 +56,7 @@ export function createTableRefresh<T extends { sequence?: number }>(options: Ref
           tag = undefined; // Never install a validator for a stale action response.
           return;
         }
-        tag = response.headers.get('etag') ?? undefined;
+        tag = responseRevision(response);
         options.onView(next);
       } catch {
         if (active) options.onError(invalidState ? 'INVALID_STATE' : 'NETWORK');
@@ -58,5 +65,9 @@ export function createTableRefresh<T extends { sequence?: number }>(options: Ref
     return inFlight;
   }
 
-  return { refresh, dispose: () => { active = false; controller?.abort(); } };
+  /** Call when a view from any other response is shown: the held tag no longer
+   * describes the screen, so the next read must return the full state. */
+  const invalidate = () => { tag = undefined; };
+
+  return { refresh, invalidate, dispose: () => { active = false; controller?.abort(); } };
 }

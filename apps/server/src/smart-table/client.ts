@@ -10,6 +10,7 @@ import { projectSmartTable, smartTableSeatAccounts, type SmartTableAction, type 
 const TIMEOUT_MS = 6_000;
 const GAMES_CACHE_MS = 30_000;
 const DIRECTORY_CACHE_MS = 10 * 60_000;
+const NO_ACCOUNT = '00000000-0000-0000-0000-000000000000';
 
 export type SmartTableSummary = Readonly<{ id: string; name: string; stack: number; handNumber: number; yourTurn: boolean; live: boolean }>;
 export type SmartTableGame = Readonly<{
@@ -58,6 +59,11 @@ export class SmartTableClient {
 
   async tables(account: string): Promise<SmartTableSummary[]> {
     return await this.rpc('st_play_tables', { account }) as SmartTableSummary[];
+  }
+
+  /** One small read that reaches the database: it checks the bridge token and finds no seats for the nil account. */
+  async keepActive(): Promise<void> {
+    await this.rpc('st_play_tables', { account: NO_ACCOUNT });
   }
 
   /** Null when the account has no seat at this table. `view` is omitted while the revision is unchanged. */

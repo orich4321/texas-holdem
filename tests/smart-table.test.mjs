@@ -109,8 +109,8 @@ async function site(run, { fail = false, smart = true } = {}) {
   const smartTable = smart ? new SmartTableClient('https://table.supabase.co', 'public', token, async () => [{ id: accounts.O, displayName: 'אורי', username: null }], cloud) : undefined;
   const server = createApp({ roomRepository, accountRepository, smartTable, isOriginAllowed: () => true }).listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const request = (path, as, body) => globalThis.fetch(`http://127.0.0.1:${server.address().port}${path}`, {
-    method: body ? 'POST' : 'GET', headers: { ...(as ? { cookie: `poker_account_token=${as.repeat(43)}` } : {}), 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}),
+  const request = (path, as, body, extra = {}) => globalThis.fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+    method: body ? 'POST' : 'GET', headers: { ...(as ? { cookie: `poker_account_token=${as.repeat(43)}` } : {}), 'content-type': 'application/json', ...extra }, ...(body ? { body: JSON.stringify(body) } : {}),
   });
   try { await run(request, calls); } finally { server.close(); await once(server, 'close'); }
 }
@@ -168,5 +168,41 @@ test('online statistics and history survive a table that is unreachable or not c
       assert.equal((await request('/auth/history', 'O')).status, 200);
       assert.equal((await request('/smart-table/tables', 'O')).status, options.fail ? 503 : 404);
     }, options);
+  }
+});
+
+test('the scheduled read reaches the table database only with the scheduler secret, and changes nothing', async () => {
+  const previous = globalThis.process.env.CRON_SECRET;
+  const path = '/internal/smart-table/keep-active';
+  const scheduled = (server, secret) => server(path, undefined, undefined, secret ? { authorization: `Bearer ${secret}` } : {});
+  try {
+    globalThis.process.env.CRON_SECRET = 'scheduler-secret';
+    await site(async (request, calls) => {
+      assert.equal((await scheduled(request)).status, 401);
+      assert.equal((await scheduled(request, 'wrong')).status, 401);
+      assert.equal((await request(path, 'O')).status, 401);
+      assert.equal(calls.length, 0);
+      const accepted = await scheduled(request, 'scheduler-secret');
+      assert.equal(accepted.status, 200);
+      assert.equal(accepted.headers.get('cache-control'), 'no-store');
+      assert.deepEqual(await accepted.json(), { ok: true });
+      assert.deepEqual(calls.map((call) => [call.name, call.body.account]), [['st_play_tables', '00000000-0000-0000-0000-000000000000']]);
+      delete globalThis.process.env.CRON_SECRET;
+      assert.equal((await scheduled(request, 'undefined')).status, 401);
+      globalThis.process.env.CRON_SECRET = 'scheduler-secret';
+    });
+    for (const options of [{ fail: true }, { smart: false }]) {
+      const logged = [];
+      const original = globalThis.console.error;
+      globalThis.console.error = (...args) => { logged.push(args.join(' ')); };
+      try {
+        await site(async (request) => { assert.equal((await scheduled(request, 'scheduler-secret')).status, 503); }, options);
+      } finally { globalThis.console.error = original; }
+      assert.equal(logged.length, 1);
+      assert.match(logged[0], /keep-active/);
+      assert.doesNotMatch(logged[0], /scheduler-secret|bbbbbb/);
+    }
+  } finally {
+    if (previous === undefined) delete globalThis.process.env.CRON_SECRET; else globalThis.process.env.CRON_SECRET = previous;
   }
 });

@@ -1,3 +1,5 @@
+import { heldRevision, responseRevision } from './table-refresh';
+
 declare const process: { env: { NODE_ENV?: string; NEXT_PUBLIC_GAME_URL?: string; NEXT_PUBLIC_SERVER_URL?: string } };
 
 const SERVER_URL = process.env.NODE_ENV === 'production'
@@ -123,7 +125,7 @@ export async function loadLobby(
       // Every reuse is validated against the current server-side room marker.
       // A new player or changed host permission produces a fresh 200 response.
       cache: 'no-store',
-      ...(cached ? { headers: { 'If-None-Match': cached.etag } } : {}),
+      ...(cached ? heldRevision(cached.etag) : {}),
       ...(signal ? { signal } : {}),
     });
     if (response.status === 304 && cached) return { ok: true, lobby: cached.lobby };
@@ -133,7 +135,7 @@ export async function loadLobby(
       lobbyCache.delete(joinId);
       return { ok: false, message: LOBBY_LOAD_ERROR_MESSAGE };
     }
-    const etag = response.headers?.get('etag');
+    const etag = responseRevision(response);
     if (etag) {
       if (!lobbyCache.has(joinId) && lobbyCache.size >= 4) lobbyCache.delete(lobbyCache.keys().next().value!);
       lobbyCache.set(joinId, { etag, lobby });

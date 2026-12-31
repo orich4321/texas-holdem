@@ -242,7 +242,7 @@ test('lobby polling reuses a validated roster after an unchanged response', asyn
   } };
   assert.deepEqual(await loadLobby(joinId, boundaries), { ok: true, lobby: projection });
   assert.deepEqual(await loadLobby(joinId, boundaries), { ok: true, lobby: projection });
-  assert.deepEqual(requests[1].headers, { 'If-None-Match': '"lobby-test"' });
+  assert.deepEqual(requests[1].headers, { 'If-None-Match': '"lobby-test"', 'X-Table-Revision': '"lobby-test"' });
 });
 
 test('lobby request hides backend details for malformed, rejected, and network responses', async () => {

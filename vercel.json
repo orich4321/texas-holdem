@@ -1,7 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["fra1"],
-  "crons": [{ "path": "/server/internal/coach/run", "schedule": "10 2 * * *" }],
+  "crons": [
+    { "path": "/server/internal/coach/run", "schedule": "10 2 * * *" },
+    { "path": "/server/internal/smart-table/keep-active", "schedule": "20 0 * * *" },
+    { "path": "/server/internal/smart-table/keep-active", "schedule": "20 6 * * *" },
+    { "path": "/server/internal/smart-table/keep-active", "schedule": "20 12 * * *" },
+    { "path": "/server/internal/smart-table/keep-active", "schedule": "20 18 * * *" }
+  ],
   "services": {
     "web": {
       "root": "apps/web",

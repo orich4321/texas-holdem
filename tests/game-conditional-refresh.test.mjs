@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { test } from 'node:test';
 
-import { createApp } from '../apps/server/src/http-app.ts';
+import { createApp, holdsRevision } from '../apps/server/src/http-app.ts';
 import { RoomRepository } from '../apps/server/src/persistence/room-repository.ts';
 
 test('frequent refresh markers query only one latest snapshot row', async () => {
@@ -60,6 +60,8 @@ test('unchanged lobby reads skip the full room and profile images', async () => 
     await first.json();
     const unchanged = await globalThis.fetch(url, { headers: { 'if-none-match': tag } });
     assert.equal(unchanged.status, 304);
+    const behindVercel = await globalThis.fetch(url, { headers: { 'x-table-revision': tag } });
+    assert.equal(behindVercel.status, 304);
     assert.equal(fullRoomReads, 1);
   } finally {
     server.close();
@@ -102,12 +104,16 @@ test('unchanged authenticated table reads skip private game recovery and queued 
     const unchanged = await globalThis.fetch(url, { headers: { ...headers, 'if-none-match': tag } });
     assert.equal(unchanged.status, 304);
     assert.equal(await unchanged.text(), '');
+    // Vercel does not pass If-None-Match to the function, so the browser also sends our own header.
+    const behindVercel = await globalThis.fetch(url, { headers: { ...headers, 'x-table-revision': tag } });
+    assert.equal(behindVercel.status, 304);
+    assert.equal(behindVercel.headers.get('x-table-revision'), tag);
     assert.equal(recovered, 1);
     assert.equal(drained, 1);
 
     tag = '"poker-second"';
     sequence = 5;
-    const changed = await globalThis.fetch(url, { headers: { ...headers, 'if-none-match': '"poker-first"' } });
+    const changed = await globalThis.fetch(url, { headers: { ...headers, 'x-table-revision': '"poker-first"' } });
     assert.equal(changed.status, 200);
     assert.equal(changed.headers.get('etag'), tag);
     assert.equal((await changed.json()).sequence, 5);
@@ -166,4 +172,14 @@ test('room avatars are a separate authenticated and cacheable roster read', asyn
     server.close();
     await once(server, 'close');
   }
+});
+
+test('a held revision is read from either header, and never matches another revision or a wildcard', () => {
+  const tag = '"poker-abc"';
+  for (const held of [tag, `W/${tag}`, `"poker-old", W/${tag}`]) {
+    assert.equal(holdsRevision({ 'x-table-revision': held }, tag), true, held);
+    assert.equal(holdsRevision({ 'if-none-match': held }, tag), true, held);
+  }
+  for (const held of [undefined, '', '*', '"poker-ab"', 'W/"poker-old"', 'poker-abc']) assert.equal(holdsRevision({ 'x-table-revision': held }, tag), false, String(held));
+  assert.equal(holdsRevision({ 'x-table-revision': '"poker-old"', 'if-none-match': tag }, tag), false, 'our own header decides when both arrive');
 });

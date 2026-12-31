@@ -73,6 +73,7 @@ test('a failed refresh followed by 304 restores connected state without download
     calls++;
     if (calls === 1) return response(settledView());
     assert.equal(options.headers['If-None-Match'], '"same"');
+    assert.equal(options.headers['X-Table-Revision'], '"same"');
     if (calls === 2) throw new Error('temporary network loss');
     return response(null, 304);
   });
@@ -107,5 +108,25 @@ test('background disposal suppresses late callbacks; invalid state and expired a
   try {
     await live.refresh(); await live.refresh();
     assert.deepEqual(live.events, [['error', 'INVALID_STATE'], ['unauthorized']]);
+  } finally { live.dispose(); }
+});
+
+test('a view shown from another response makes the next read complete, even while a read is in flight', async () => {
+  const sent = [];
+  let release;
+  const live = transport(async (_url, options) => {
+    sent.push(options.headers?.['If-None-Match']);
+    if (sent.length === 2) return new Promise((resolve) => { release = () => resolve(response(null, 304)); });
+    return response(settledView());
+  });
+  try {
+    await live.refresh();
+    const inFlight = live.refresh();
+    live.invalidate();
+    release();
+    await inFlight;
+    await live.refresh();
+    assert.deepEqual(sent, [undefined, '"same"', undefined]);
+    assert.deepEqual(live.events, [['view', 10], ['connected'], ['view', 10]]);
   } finally { live.dispose(); }
 });

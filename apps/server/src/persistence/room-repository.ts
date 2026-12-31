@@ -321,7 +321,7 @@ export class RoomRepository {
       const valid = hand.street === choice.street && handStart?.sequence === choice.handStartSequence
         && !actor.isFolded && actor.stack > 0 && (choice.type === 'check-fold' || (choice.type === 'call' && hand.currentBet === choice.expectedCurrentBet && hand.currentBet > actor.currentBet));
       if (!valid) {
-        await this.db.preAction.deleteMany({ where: { id: choice.id } });
+        await this.discardPreAction(roomId, choice.id);
         continue;
       }
       const action: PlayerAction = choice.type === 'check-fold'
@@ -332,9 +332,15 @@ export class RoomRepository {
       } catch {
         // A concurrent manual action or raise wins the lock; the stale choice
         // cannot be retried at a new price or on a new street.
-        await this.db.preAction.deleteMany({ where: { id: choice.id } });
+        await this.discardPreAction(roomId, choice.id);
       }
     }
+  }
+
+  /** The owner still sees the choice as selected, so its removal must also change the refresh marker. */
+  private async discardPreAction(roomId: string, preActionId: string): Promise<void> {
+    const removed = await this.db.preAction.deleteMany({ where: { id: preActionId } });
+    if (removed.count > 0) await this.db.room.updateMany({ where: { id: roomId, status: 'IN_PROGRESS' }, data: { updatedAt: new Date() } });
   }
 
   private decorateView(view: ServerPlayerView, sequence: number, hostPlayerId: string, gameCompleted = false, finalSummaryVisible = false, lastAction?: PlayerActionNotification, roomPlayers?: readonly RoomViewPlayer[], gameStartedAt?: string, turnDeadlineAt?: Date | null, recentActions?: readonly PlayerActionNotification[], jackpot?: HandJackpot, chipScale = 1): ServerPlayerView {

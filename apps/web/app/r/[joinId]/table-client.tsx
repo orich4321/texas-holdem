@@ -267,6 +267,13 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
     && selectedBigBlind !== undefined && selectedBigBlind <= 100_000 && selectedBigBlind > selectedSmallBlind;
   const socketRef = useRef<ReturnType<typeof io> | null>(null);
   const latestSequenceRef = useRef(-1);
+  const invalidateRefreshRef = useRef<(() => void) | undefined>(undefined);
+  // Views that arrive outside the poll can hold fewer details than a full read.
+  // Dropping the poll's revision makes the next read replace them, never a 304.
+  const showServerView = (next: PlayerView) => {
+    invalidateRefreshRef.current?.();
+    setView((current) => ({ ...next, gameStartedAt: next.gameStartedAt ?? current?.gameStartedAt }));
+  };
   const viewRef = useRef<PlayerView | undefined>(undefined);
   const actionPendingRef = useRef(false);
   const actionStreamInitializedRef = useRef(false);
@@ -399,6 +406,7 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
       },
     });
     const refresh = transport.refresh;
+    invalidateRefreshRef.current = transport.invalidate;
 
     // Socket.IO is available for a standalone server. Vercel's same-origin
     // function cannot keep a WebSocket open; avoid repeated failed handshakes.
@@ -422,7 +430,7 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
       if ((next.sequence ?? 0) < latestSequenceRef.current) return;
       latestSequenceRef.current = next.sequence ?? latestSequenceRef.current;
       reconnecting = false;
-      setView((current) => ({ ...next, gameStartedAt: next.gameStartedAt ?? current?.gameStartedAt }));
+      showServerView(next);
       setStatus(next.street === 'showdown' ? 'היד הסתיימה' : 'מחוברים לשולחן');
     });
     socket?.on('game:error', () => { void refresh(); });
@@ -587,7 +595,7 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
         const next = await response.json();
         if (response.ok && isPlayerView(next)) {
           latestSequenceRef.current = Math.max(latestSequenceRef.current, next.sequence ?? 0);
-          setView((current) => ({ ...next, gameStartedAt: next.gameStartedAt ?? current?.gameStartedAt }));
+          showServerView(next);
         }
       }).catch(() => undefined);
     };
@@ -708,7 +716,7 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
         });
         if (acknowledged) {
           latestSequenceRef.current = Math.max(latestSequenceRef.current, acknowledged.sequence ?? 0);
-          setView((current) => ({ ...acknowledged, gameStartedAt: acknowledged.gameStartedAt ?? current?.gameStartedAt }));
+          showServerView(acknowledged);
           setStatus(acknowledged.street === 'showdown' ? 'היד הסתיימה' : 'מחוברים לשולחן');
           return;
         }
@@ -732,7 +740,7 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
       }
       if (!accepted || !isPlayerView(next)) throw new Error('Action unavailable');
       latestSequenceRef.current = Math.max(latestSequenceRef.current, next.sequence ?? 0);
-      setView((current) => ({ ...next, gameStartedAt: next.gameStartedAt ?? current?.gameStartedAt }));
+      showServerView(next);
       setStatus(next.street === 'showdown' ? 'היד הסתיימה' : 'מחוברים לשולחן');
     } catch {
       try {
@@ -740,7 +748,7 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
         const recovered = await response.json();
         if (response.ok && isPlayerView(recovered) && (recovered.sequence ?? -1) > submittedSequence) {
           latestSequenceRef.current = Math.max(latestSequenceRef.current, recovered.sequence ?? 0);
-          setView((current) => ({ ...recovered, gameStartedAt: recovered.gameStartedAt ?? current?.gameStartedAt }));
+          showServerView(recovered);
           setStatus(recovered.street === 'showdown' ? 'היד הסתיימה' : 'מחוברים לשולחן');
         } else {
           setStatus('הפעולה לא זמינה כרגע. נסו שוב.');
@@ -766,6 +774,7 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
       });
       const body = await response.json();
       if (!response.ok || !body || typeof body !== 'object') throw new Error('Pre-action unavailable');
+      invalidateRefreshRef.current?.();
       setView((current) => current && current.street === street && current.currentActorSeat !== ownSeat?.seatNumber
         ? { ...current, preAction: body.preAction ?? undefined }
         : current);
@@ -1017,7 +1026,7 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
       const next = await response.json();
       if (!response.ok || !isPlayerView(next)) throw new Error('All-in board unavailable');
       latestSequenceRef.current = Math.max(latestSequenceRef.current, next.sequence ?? 0);
-      setView((current) => ({ ...next, gameStartedAt: next.gameStartedAt ?? current?.gameStartedAt }));
+      showServerView(next);
       setStatus(`נחשף ${streetNames[view.allInRunout.nextStreet]}…`);
     } catch {
       setStatus('לא הצלחנו לחשוף את השלב הבא. נסו שוב.');
@@ -1036,7 +1045,7 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
       const next = await response.json();
       if (!response.ok || !isPlayerView(next)) throw new Error('Uncontested board unavailable');
       latestSequenceRef.current = Math.max(latestSequenceRef.current, next.sequence ?? 0);
-      setView((current) => ({ ...next, gameStartedAt: next.gameStartedAt ?? current?.gameStartedAt }));
+      showServerView(next);
       setStatus(`נחשף ${streetNames[view.rabbitRunout.nextStreet]}…`);
     } catch {
       setStatus('לא הצלחנו לחשוף את המשך הלוח. נסו שוב.');
@@ -1054,7 +1063,7 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
       });
       const next = await response.json();
       if (!response.ok || !isPlayerView(next)) throw new Error('Time card unavailable');
-      setView((current) => ({ ...next, gameStartedAt: next.gameStartedAt ?? current?.gameStartedAt }));
+      showServerView(next);
       setStatus('כרטיס הזמן הופעל · נוספה דקה לתור.');
     } catch {
       setStatus('לא הצלחנו להפעיל את כרטיס הזמן.');
@@ -1073,7 +1082,7 @@ export default function TableClient({ joinId, isHost, networkActive = true }: { 
       });
       const next = await response.json();
       if (!response.ok || !isPlayerView(next)) throw new Error('Showdown reveal unavailable');
-      setView((current) => ({ ...next, gameStartedAt: next.gameStartedAt ?? current?.gameStartedAt }));
+      showServerView(next);
       setStatus('הקלף שבחרתם נחשף לשולחן.');
     } catch {
       setStatus('לא הצלחנו לחשוף את הקלף. נסו שוב.');
